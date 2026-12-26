@@ -26,6 +26,10 @@ static class Program
             {
                 if (background || new FirstRun(model).ShowDialog() != true) return 0;
             }
+            else if (!background && LoginStart.OtherCopy() is string previous)
+            {
+                if (new FirstRun(model, previous).ShowDialog() != true) return 0;
+            }
             var overlay = new Overlay(model); tray = new Tray(model, overlay, app);
             model.Toggled += () => { if (model.set.enabled) overlay.Start(); else overlay.Stop(); };
             if (model.set.enabled) overlay.Start();

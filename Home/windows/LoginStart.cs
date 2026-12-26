@@ -10,27 +10,33 @@ static class LoginStart
     static string Command => "\"" + System.Windows.Forms.Application.ExecutablePath + "\" " + Flag;
     public static bool Background(string[] args) => args.Length == 1 && args[0] == Flag;
 
-    static bool Matches(RegistryKey key)
+    static string Target(RegistryKey key)
     {
-        var value = key?.GetValue(Name) as string;
-        if (string.IsNullOrWhiteSpace(value)) return false;
-        value = value.Trim();
-        if (!value.EndsWith(Flag, StringComparison.Ordinal)) return false;
+        var value = (key?.GetValue(Name) as string)?.Trim();
+        if (string.IsNullOrEmpty(value) || !value.EndsWith(Flag, StringComparison.Ordinal)) return null;
         int split = value.Length - Flag.Length;
-        if (split == 0 || !char.IsWhiteSpace(value[split - 1])) return false;
-        string path = value.Substring(0, split).Trim().Trim('"');
-        return string.Equals(path, System.Windows.Forms.Application.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+        if (split == 0 || !char.IsWhiteSpace(value[split - 1])) return null;
+        var path = value.Substring(0, split).Trim().Trim('"');
+        return path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && path.IndexOf('"') < 0 ? path : null;
     }
 
-    public static bool Enabled()
+    static bool Current(string path) =>
+        string.Equals(path, System.Windows.Forms.Application.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+
+    static string Registered()
     {
         try {
-            using (var key = Registry.CurrentUser.OpenSubKey(Key))
-                return Matches(key);
+            using (var key = Registry.CurrentUser.OpenSubKey(Key)) return Target(key);
         }
-        catch (Exception e) when (AccessError(e)) { return false; }
+        catch (Exception e) when (AccessError(e)) { return null; }
     }
 
+    public static bool Enabled() => Current(Registered());
+    public static string OtherCopy()
+    {
+        var path = Registered();
+        return Current(path) ? null : path;
+    }
     public static bool AccessError(Exception e) => e is UnauthorizedAccessException ||
         e is System.Security.SecurityException || e is IOException || e is ArgumentException;
 
@@ -41,9 +47,9 @@ static class LoginStart
         using (var key = enabled ? Registry.CurrentUser.CreateSubKey(Key) : Registry.CurrentUser.OpenSubKey(Key, true))
         {
             if (enabled) key.SetValue(Name, Command, RegistryValueKind.String);
-            else if (Matches(key))
+            else if (Current(Target(key)))
                 key.DeleteValue(Name, false);
-            if (Matches(key) != enabled) throw new IOException(Lang.L("cursor.startError"));
+            if (Current(Target(key)) != enabled) throw new IOException(Lang.L("cursor.startError"));
         }
     }
 }

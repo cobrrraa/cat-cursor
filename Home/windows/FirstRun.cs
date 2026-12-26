@@ -8,9 +8,11 @@ sealed class FirstRun : Window
 {
     readonly Model model;
     readonly CheckBox startup, mouse;
-    public FirstRun(Model model)
+    readonly bool moving;
+    public FirstRun(Model model, string previous = null)
     {
         this.model = model;
+        moving = previous != null;
         Title = "Cat Cursor Home";
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         Width = Math.Min(460, SystemParameters.WorkArea.Width);
@@ -21,7 +23,7 @@ sealed class FirstRun : Window
         FontFamily = new FontFamily("Segoe UI");
         var panel = new StackPanel { Margin = new Thickness(26,20,26,22) };
         Content = new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        panel.Children.Add(new TextBlock { Text = L("setup.title"), FontSize = 23, FontWeight = FontWeights.SemiBold });
+        panel.Children.Add(new TextBlock { Text = L(moving ? "setup.move" : "setup.title"), FontSize = 23, FontWeight = FontWeights.SemiBold });
         CheckBox Option(string label, string note)
         {
             var box = new CheckBox { Content = L(label), IsChecked = true, FontSize = 15, FontWeight = FontWeights.SemiBold,
@@ -31,8 +33,14 @@ sealed class FirstRun : Window
                 Margin = new Thickness(21,0,0,0), FontSize = 14 });
             return box;
         }
-        startup = Option("cursor.startup","cursor.startNote");
+        if (moving)
+        {
+            panel.Children.Add(new TextBlock { Text = L("setup.paths") + "\n" + previous + "\n→ " + System.Windows.Forms.Application.ExecutablePath,
+                TextWrapping = TextWrapping.Wrap, FontSize = 13, Margin = new Thickness(0,14,0,0) });
+        }
+        startup = Option("cursor.startup",moving ? "setup.moveNote" : "cursor.startNote");
         mouse = Option("cursor.mouse","cursor.mouseNote");
+        if (moving) mouse.IsChecked = model.mouseActions;
         panel.Children.Add(new TextBlock { Text = L("setup.note"), TextWrapping = TextWrapping.Wrap, FontSize = 13, Margin = new Thickness(0,20,0,18) });
         var launch = new Button { Content = L("setup.launch"), Padding = new Thickness(20,8,20,8), FontSize = 15,
             Background = new SolidColorBrush(Color.FromRgb(181,42,70)), Foreground = Brushes.White, BorderThickness = new Thickness(0) };
@@ -50,7 +58,7 @@ sealed class FirstRun : Window
         }
         model.set = next;
         try {
-            if (startup.IsChecked == true || LoginStart.Enabled())
+            if (startup.IsChecked == true || (!moving && LoginStart.Enabled()))
                 LoginStart.Set(startup.IsChecked == true);
         }
         catch (Exception e) when (LoginStart.AccessError(e)) {
