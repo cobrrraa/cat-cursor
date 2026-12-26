@@ -1,0 +1,7 @@
+# Preserve the exact compiler inputs and embedded resources on every checkout.
+windows/*.cs -text
+windows/app.manifest -text
+windows/cat.hlsl -text
+Languages/*.json -text
+Sounds/*.wav binary
+windows/*.ico binary

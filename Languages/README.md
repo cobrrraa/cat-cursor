@@ -1,3 +1,5 @@
+> **Cat Cursor Home** uses [its own embedded translations](../Home/Languages/README.md). The instructions below apply to the original apps only.
+
 # Translate Cat Cursor
 
 Every language is one file in this folder. The Mac and Windows apps use the same files, and they only hold text.
