@@ -329,7 +329,9 @@ sealed class Studio : Window
         }
         else if (open == 2)
         {
-            Slide(L("edit.body"), "body", 0.8, 1.35, x => x.chub, (x, v) => x.chub = (float)v); Slide(L("edit.head"), "head", 0.8, 1.25, x => x.head, (x, v) => x.head = (float)v);
+            Slide(L("edit.length"), "body", .70, 1.45, x => x.bodyLength, (x, v) => x.bodyLength = (float)v);
+            Slide(L("edit.body"), "girth", 0.8, 1.35, x => x.chub, (x, v) => x.chub = (float)v);
+            Slide(L("edit.head"), "head", 0.8, 1.25, x => x.head, (x, v) => x.head = (float)v);
             Slide(L("edit.ears"), "ears", 0.5, 1.5, x => x.ears, (x, v) => x.ears = (float)v); Slide(L("edit.tail"), "tail", 0.4, 1.3, x => x.tail, (x, v) => x.tail = (float)v);
             if (s.animal != Animal.bunny && s.animal != Animal.bear) Slide(L("edit.fluff"), "fluff", 0.8, 3, x => x.fluff, (x, v) => x.fluff = (float)v);
         }

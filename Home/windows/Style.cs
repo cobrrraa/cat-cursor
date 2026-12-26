@@ -25,7 +25,7 @@ sealed class Style
     public string accent = "E5B437";
     public Accessory accessory = Accessory.none;
     public string accessoryColor = "D8392F";
-    public float chub = 1, head = 1, ears = 1, tail = 1, fluff = 1;
+    public float bodyLength = 1, chub = 1, head = 1, ears = 1, tail = 1, fluff = 1;
     public string word = "MEOW!", emoji = "\U0001F438", imageFile = null;
 
     public static string[] AnimalLabels => Enum.GetNames(typeof(Animal)).Select(n => Lang.L("animal." + n)).ToArray();
@@ -81,6 +81,7 @@ sealed class Style
             else if (f.FieldType == typeof(float)) { var x = Convert.ToSingle(v); if (!float.IsNaN(x) && !float.IsInfinity(x)) f.SetValue(s, x); }
             else f.SetValue(s, Convert.ChangeType(v, f.FieldType));
         }
+        s.bodyLength = Math.Max(.7f, Math.Min(1.45f, s.bodyLength));
         return s;
     }
 

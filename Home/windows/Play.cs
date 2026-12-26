@@ -55,6 +55,7 @@ static class Toy
         {
             case "eyeSize": { double r = 8 + 13 * f; Oval(B(s.eye), Line(shade, 1.5), 26, 26, r, r); Oval(dark, null, 26, 26, r * 0.6, r * 0.6); Oval(Brushes.White, null, 28 + 3 * f, 23 - 3 * f, 2 + 2 * f, 2 + 2 * f); break; }
             case "pupilSize": Oval(B(s.eye), Line(shade, 1.5), 26, 26, 20, 20); Oval(dark, null, 26, 26, 3 + 13 * f, 16); Oval(Brushes.White, null, 31, 19, 3.5, 3.5); break;
+            case "girth": g.DrawEllipse(fur, rim, new Point(26,26), 11 + 12*f, 15 + 5*f); break;
             case "body": foreach (double x in new[] { 20 - 6 * f, 32 + 6 * f }) Oval(two, rim, x, 39, 4.5, 4.5); g.DrawRoundedRectangle(fur, rim, new Rect(16 - 10 * f, 13, 20 + 20 * f, 26), 13, 13); break;
             case "head": Face(g, 26, 29, 0.62 + 0.5 * f, s); break;
             case "ears": { double t = 30 - 25 * f; foreach (double x in new[] { 14.0, 38 }) { var e = Poly(x - 9, 42, x, t, x + 9, 42); g.DrawGeometry(null, Line(shade, 6), e); g.DrawGeometry(fur, Line(fur, 4), e); g.DrawGeometry(B(s.inner), null, Poly(x - 4, 40, x, t + 10, x + 4, 40)); } break; }

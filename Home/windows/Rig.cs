@@ -73,7 +73,21 @@ sealed class Rig
         o.bones.Add(new[] { Flat(root), Flat(knee), Flat(paw), Flat(foot) });
     }
 
-    public static RigFrame Build(Pose pose, Style s, float heading, EyeMode eyes, float spinner, float time, float shadow = 1) => new Rig(pose, heading).Run(s, eyes, spinner, time, shadow);
+    public static RigFrame Build(Pose pose, Style s, float heading, EyeMode eyes, float spinner, float time, float shadow = 1)
+    {
+        // Work on a pose copy. Move each limb with its joint and keep the paws on the ground.
+        if (s.bodyLength != 1 && s.animal != Animal.picture)
+        {
+            var delta = (pose.chest - pose.hip) * (s.bodyLength - 1);
+            var offset = new V3(delta.x * .5f, delta.y * .5f, 0);
+            var front = offset + new V3(0, 0, delta.z * .65f);
+            pose.hip -= offset;
+            pose.hl -= offset; pose.hr -= offset;
+            pose.chest += front; pose.head += front;
+            pose.fl += offset; pose.fr += offset;
+        }
+        return new Rig(pose, heading).Run(s, eyes, spinner, time, shadow);
+    }
 
     RigFrame Run(Style s, EyeMode eyes, float spinner, float time, float shadow)
     {
