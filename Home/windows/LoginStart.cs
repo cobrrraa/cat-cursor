@@ -34,7 +34,7 @@ static class LoginStart
     public static bool AccessError(Exception e) => e is UnauthorizedAccessException ||
         e is System.Security.SecurityException || e is IOException || e is ArgumentException;
 
-    // Called only by the switch. Launching the app never writes to the Run key.
+    // Called only after first-run confirmation or an explicit switch change.
     public static void Set(bool enabled)
     {
         if (enabled && Command.Length > 260) throw new IOException(Lang.L("cursor.pathLong"));

@@ -9,7 +9,7 @@ try {
     $name=if($asset.Extension -eq '.json'){'lang.'+$asset.Name}else{$asset.Name}
     $options+="/resource:$($asset.FullName),$name"
   }
-  $files=@('Effects.cs','Follower.cs','Lang.cs','LoginStart.cs','Maths.cs','Model.cs','Native.cs','Overlay.cs','Play.cs','Pose.cs','Program.cs','Renderer.cs','Rig.cs','Sounds.cs','Still.cs','Studio.cs','Style.cs','Toys.cs')
+  $files=@('Effects.cs','Follower.cs','FirstRun.cs','Lang.cs','LoginStart.cs','Maths.cs','Model.cs','Native.cs','Overlay.cs','Play.cs','Pose.cs','Program.cs','Renderer.cs','Rig.cs','Sounds.cs','Still.cs','Studio.cs','Style.cs','Toys.cs')
   & $compilerPath @options @files
   if($LASTEXITCODE){throw 'Compilation failed'}
 }finally{Pop-Location}

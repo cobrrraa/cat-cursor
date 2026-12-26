@@ -21,7 +21,12 @@ static class Program
             if (!first) { if (!background) show.Set(); return 0; }       // already running: just open its window
             Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
             var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
-            var model = new Model(); var overlay = new Overlay(model); tray = new Tray(model, overlay, app);
+            var model = new Model();
+            if (!File.Exists(Path.Combine(Store.Folder, "settings.json")))
+            {
+                if (background || new FirstRun(model).ShowDialog() != true) return 0;
+            }
+            var overlay = new Overlay(model); tray = new Tray(model, overlay, app);
             model.Toggled += () => { if (model.set.enabled) overlay.Start(); else overlay.Stop(); };
             if (model.set.enabled) overlay.Start();
             if (!background) tray.OpenStudio();
