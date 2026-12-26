@@ -11,20 +11,20 @@ static class Program
 {
     const string Id=@"Local\CatCursor.Home.v14";
     static Tray tray;
-    [STAThread] static int Main(){
-        try {return Run();} catch(Exception e){Oops(e);return 2;}
+    [STAThread] static int Main(string[] args){
+        try {return Run(LoginStart.Background(args));} catch(Exception e){Oops(e);return 2;}
     }
-    static int Run()
+    static int Run(bool background)
     {
         using (var one = new Mutex(true, Id, out bool first)) using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, Id + ".Show"))
         {
-            if (!first) { show.Set(); return 0; }       // already running: just open its window
+            if (!first) { if (!background) show.Set(); return 0; }       // already running: just open its window
             Application.EnableVisualStyles(); Application.SetCompatibleTextRenderingDefault(false);
             var app = new System.Windows.Application { ShutdownMode = System.Windows.ShutdownMode.OnExplicitShutdown };
             var model = new Model(); var overlay = new Overlay(model); tray = new Tray(model, overlay, app);
             model.Toggled += () => { if (model.set.enabled) overlay.Start(); else overlay.Stop(); };
             if (model.set.enabled) overlay.Start();
-            tray.OpenStudio();
+            if (!background) tray.OpenStudio();
             app.SessionEnding += (o, e) => { overlay.Stop(); model.Save(); };
             var wait = ThreadPool.RegisterWaitForSingleObject(show, (o, t) => app.Dispatcher.BeginInvoke(new Action(tray.OpenStudio)), null, -1, false);
             app.Run();
