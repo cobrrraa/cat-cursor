@@ -65,6 +65,7 @@ sealed class Studio : Window
 
     public Studio(Model m, int firstTab = 0)
     {
+        Activated += (sender, args) => { if (tab == 5) Fill(); };
         model = m; tab = firstTab; Resources = Look; Title = "Cat Cursor • Дом"; Width = 1010; Height = 780; MinWidth = 910; MinHeight = 700; Background = Page; FontSize = 13; UseLayoutRounding = true;
         WindowStartupLocation = WindowStartupLocation.CenterScreen; MaxHeight = SystemParameters.WorkArea.Height; MaxWidth = Math.Max(1010, SystemParameters.WorkArea.Width);
 
@@ -358,19 +359,34 @@ sealed class Studio : Window
         PlaySlider Level(string t, string bit, double lo, double hi, Func<double> get, Action<double> put) => Slide(t, bit, lo, hi, s => get(), v => { put(v); model.SaveSoon(); });
         void Line() => side.Children.Add(new Border { Height = 1, Background = Toy.B("000000", 0.1), Margin = new Thickness(0, 4, 0, 12) });
         Level(L("cursor.size"), "size", 36, 150, () => c.size, v => c.size = v); Level(L("cursor.opacity"), "opacity", 0.3, 1, () => c.opacity, v => c.opacity = v); Line(); ToyTiles(); Line();
-        var start = Check(L("cursor.startup"), LoginStart.Enabled, _ => { });
-        void SetLoginStart(object sender, RoutedEventArgs args) {
-            if (filling) return;
-            bool value = start.IsChecked == true;
-            try { LoginStart.Set(value); }
-            catch (Exception e) when (LoginStart.AccessError(e)) { Tell(L("cursor.startError") + "\n" + e.Message); }
-            Fill();
+        void Preference(string label, Func<bool> read, Action<bool> write, string error)
+        {
+            var button = new PlaySwitch(model, L(label)) { Margin = new Thickness(0,0,0,7) };
+            void Sync()
+            {
+                bool on = read();
+                button.IsChecked = on;
+                string state = L(on ? "state.on" : "state.off");
+                button.Words.Text = L(label) + " · " + state;
+                AutomationProperties.SetItemStatus(button, state);
+                button.Redraw();
+            }
+            void Changed(object sender, RoutedEventArgs args)
+            {
+                if (filling) return;
+                try { write(button.IsChecked == true); }
+                catch (Exception e) when (LoginStart.AccessError(e)) { Tell(L(error) + "\n" + e.Message); }
+                Fill();
+            }
+            button.Checked += Changed;
+            button.Unchecked += Changed;
+            updates.Add(_ => Sync());
+            side.Children.Add(button);
         }
-        start.Checked += SetLoginStart;
-        start.Unchecked += SetLoginStart;
+        Preference("cursor.startup", LoginStart.Enabled, LoginStart.Set, "cursor.startError");
         Note(L("cursor.startNote"));
-        Check("Клики и колесо до выхода", () => model.mouseActions, v => model.mouseActions = v);
-        Note("Получает кнопки и прокрутку мыши в других окнах. После перезапуска выключено.");
+        Preference("cursor.mouse", () => model.mouseActions, model.SetMouseActions, "cursor.mouseError");
+        Note(L("cursor.mouseNote"));
         Check(L("cursor.naps"), () => c.naps, v => { c.naps = v; model.SaveSoon(); }); Line();
         Check(L("cursor.sounds"), () => c.sounds, v => { c.sounds = v; vol.IsEnabled = v; model.SaveSoon(); model.Sound(Act.meow); });
         vol = Level(L("cursor.volume"), "volume", 0.05, 1, () => c.soundVolume, v => { c.soundVolume = v; model.Sound(Act.meow); }); vol.IsEnabled = c.sounds; Line();

@@ -22,12 +22,25 @@ sealed class Settings
 {
     public string selected = "tortie", language = "ru", look = "yarn", toy = "yarn";       // no language follows the computer
     public bool enabled = true, naps = true, sounds = false;
+    public volatile bool mouseActions;
+    public Settings Copy() => (Settings)MemberwiseClone();
     public double size = 93, opacity = 1, soundVolume = 0.5;
 }
 
 sealed class Model
 {
-    public volatile bool mouseActions;
+    public bool mouseActions => set.mouseActions;
+    public void SetMouseActions(bool enabled)
+    {
+        lock (custom)
+        {
+            if (set.mouseActions == enabled) return;
+            var next = set.Copy();
+            next.mouseActions = enabled;
+            Store.Write("settings.json", next);
+            set.mouseActions = enabled;
+        }
+    }
     public Settings set = new Settings();
     /// The chosen design, for drawings that don't know the model.
     public static volatile bool Red = true;

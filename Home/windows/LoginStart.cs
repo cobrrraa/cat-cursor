@@ -10,11 +10,23 @@ static class LoginStart
     static string Command => "\"" + System.Windows.Forms.Application.ExecutablePath + "\" " + Flag;
     public static bool Background(string[] args) => args.Length == 1 && args[0] == Flag;
 
+    static bool Matches(RegistryKey key)
+    {
+        var value = key?.GetValue(Name) as string;
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        value = value.Trim();
+        if (!value.EndsWith(Flag, StringComparison.Ordinal)) return false;
+        int split = value.Length - Flag.Length;
+        if (split == 0 || !char.IsWhiteSpace(value[split - 1])) return false;
+        string path = value.Substring(0, split).Trim().Trim('"');
+        return string.Equals(path, System.Windows.Forms.Application.ExecutablePath, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static bool Enabled()
     {
         try {
             using (var key = Registry.CurrentUser.OpenSubKey(Key))
-                return string.Equals(key?.GetValue(Name) as string, Command, StringComparison.OrdinalIgnoreCase);
+                return Matches(key);
         }
         catch (Exception e) when (AccessError(e)) { return false; }
     }
@@ -29,8 +41,9 @@ static class LoginStart
         using (var key = enabled ? Registry.CurrentUser.CreateSubKey(Key) : Registry.CurrentUser.OpenSubKey(Key, true))
         {
             if (enabled) key.SetValue(Name, Command, RegistryValueKind.String);
-            else if (string.Equals(key?.GetValue(Name) as string, Command, StringComparison.OrdinalIgnoreCase))
+            else if (Matches(key))
                 key.DeleteValue(Name, false);
+            if (Matches(key) != enabled) throw new IOException(Lang.L("cursor.startError"));
         }
     }
 }
