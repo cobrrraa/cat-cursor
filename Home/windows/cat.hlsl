@@ -1,6 +1,6 @@
 // The Mac shader, in HLSL.
 struct Prim { float4 a, b, sh, up, info; };
-struct U { float4 view, headC, headF, headL, headU, fur, fur2, eye, pupil, outline, lineC, inner, acc, p1, p2, p3; };
+struct U { float4 view, headC, headF, headL, headU, fur, fur2, eye, pupil, outline, lineC, inner, acc, p1, p2, bounds, p3; };
 cbuffer C0 : register(b0) { U u; };
 cbuffer C1 : register(b1) { Prim pr[100]; };
 float4 vs(uint i : SV_VertexID) : SV_Position { float2 p = float2(i & 2, (i << 1) & 2); return float4(p * 2 - 1, 0, 1); }
@@ -42,9 +42,16 @@ float4 shade(float2 at) {
         if (part == 2) { if (d < dh) { dh = d; headZ = z; } }
         if ((part == 4 || part == 6) && d > 0 && d < dl) { dl = d; legZ = z; }
         if (part == 8) { if (q.info.w > 0) dEar = min(dEar, d); else dEar2 = min(dEar2, d); }
+    }
+    // Only shade the ground inside the conservative bounds of the shadow.
+    [branch] if (all(p >= u.bounds.xy) && all(p <= u.bounds.zw)) {
+      [loop] for (int j = 0; j < n; j++) {
+        Prim q = pr[j];
+        int part = int(q.info.x);
         // The shadow lies on the ground, so it is as squashed as the ground is.
         float2 gy = float2(1, 2.1); float ds = cone(p * gy, q.sh.xy * gy, q.sh.zw * gy, q.a.w * .85, q.b.w * .85);
         S = smin(S, ds, 6); if (part == 7) contact = min(contact, ds);
+      }
     }
     if (best < -9e3) { win = near; wt = nt; }
     Prim w = pr[win];

@@ -17,6 +17,7 @@ struct Uniforms
     public V4 view, headC, headF, headL, headU, fur, fur2, eye, pupil, outline, line, inner, acc;
     public V4 p1;       // pattern, outline width, eye mode, eye open
     public V4 p2;       // mouth, spinner (-1 = none), nose, eye size
+    public V4 bounds;
     public V4 p3;       // shadow alpha, pupil size, animal, portrait shader
 }
 enum Part { body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle }
@@ -36,12 +37,16 @@ sealed class Rig
     const float camS = 0.42f, camC = 0.9075f;       // camera looks down about 25 degrees
     public static V2 ProjectGround(float x, float y) => new V2(x, y * camS);
 
-    readonly RigFrame o = new RigFrame();
+    readonly RigFrame o;
+    readonly bool debugBones;
     readonly Pose pose; readonly float ch, sh, cx, sx, cy, sy; readonly bool rolling;
     V3 F, L, U; float hs;
 
-    Rig(Pose p, float heading)
+    Rig(Pose p, float heading, RigFrame target, bool bones)
     {
+        debugBones = bones;
+        o = target ?? new RigFrame();
+        o.prims.Clear(); o.bones.Clear();
         pose = p; ch = cos(heading); sh = sin(heading); cx = cos(p.rollX); sx = sin(p.rollX); cy = cos(p.rollY); sy = sin(p.rollY);
         rolling = abs(p.rollX) > 0.01f || abs(p.rollY) > 0.01f;
     }
@@ -77,7 +82,7 @@ sealed class Rig
             for (int i = -1; i <= 1; i++)
                 Add(foot, 5, foot + new V3(6 - abs(i), i * 5, -2), 4.1f, Part.paw, 1.5f, side: root.y);
         }
-        o.bones.Add(new[] { Flat(root), Flat(knee), Flat(paw), Flat(foot) });
+        if (debugBones) o.bones.Add(new[] { Flat(root), Flat(knee), Flat(paw), Flat(foot) });
     }
 
     const float LyutsikExtension = 13;
@@ -112,7 +117,7 @@ sealed class Rig
         return p;
     }
 
-    public static RigFrame Build(Pose pose, Style s, float heading, EyeMode eyes, float spinner, float time, float shadow = 1)
+    public static RigFrame Build(Pose pose, Style s, float heading, EyeMode eyes, float spinner, float time, float shadow = 1, RigFrame target = null, bool bones = true)
     {
         // Work on a pose copy. Move each limb with its joint and keep the paws on the ground.
         if (s.bodyLength != 1 && s.animal != Animal.picture)
@@ -139,7 +144,7 @@ sealed class Rig
             pose.fl.y *= 1.53f; pose.fr.y *= 1.53f;
             pose.hl.y *= 1.65f; pose.hr.y *= 1.65f;
         }
-        return new Rig(pose, heading).Run(s, eyes, spinner, time, shadow);
+        return new Rig(pose, heading, target, bones).Run(s, eyes, spinner, time, shadow);
     }
 
     RigFrame Run(Style s, EyeMode eyes, float spinner, float time, float shadow)
@@ -263,7 +268,7 @@ sealed class Rig
 
         // Tail
         var tp = pose.hip + pose.tailBase; float el = pose.tailUp, sd = pose.tailSide;
-        var tail = new List<V2> { Flat(pose.hip), Flat(tp) };
+        var tail = debugBones ? new List<V2>(20) { Flat(pose.hip), Flat(tp) } : null;
         if (s.animal == Animal.bunny || s.animal == Animal.bear)
         {
             var n = pose.hip + new V3(-hr * 0.95f, 0, 4);
@@ -289,7 +294,7 @@ sealed class Rig
                         Add(tp+fan*.53f,Rad(t1)*.52f,q+fan*1.14f+tangent*(dog?7:4),.65f,Part.tail,3,new V3(-1,0,0),t0,t1);
                     }
                 }
-                tp = q; tail.Add(Flat(q));
+                tp = q; tail?.Add(Flat(q));
                 // Curls more towards the tip, with a slow wave running down it.
                 float w = (float)i / (n - 1), share = 7f / n * (0.55f + 0.9f * w);
                 if(dog){el+=.193f;sd+=.028f*sin(time*5-w*2);continue;}
@@ -333,6 +338,7 @@ sealed class Rig
         o.u.view.z = o.prims.Count; o.u.view.w = time;
         o.head = new V2(hc.x, hc.y); o.earTop = new V2(hc.x, max(Flat(H(-4, 13, 38)).y, Flat(H(-4, -13, 38)).y));
         o.paw = Flat(V3.Mix(pose.fl, pose.fr, clamp01((pose.fr.x - pose.fl.x) / 12 + 0.5f)) + new V3(5, 0, -4));
+        if (!debugBones) return o;
         o.bones.Add(tail.ToArray());
         o.bones.Add(new[] { Flat(pose.hip), Flat(V3.Mix(pose.hip, pose.chest, 0.5f)), Flat(pose.chest), Flat(neckEnd), Flat(pose.head) });
         o.bones.Add(new[] { Flat(pose.head), Flat(H(-2, 9, 14)), Flat(H(-4, 13, 36)) }); o.bones.Add(new[] { Flat(pose.head), Flat(H(-2, -9, 14)), Flat(H(-4, -13, 36)) });

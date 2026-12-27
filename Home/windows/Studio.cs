@@ -117,7 +117,11 @@ sealed class Studio : Window
         var all = new DockPanel(); DockPanel.SetDock(head, Dock.Top); DockPanel.SetDock(foot, Dock.Bottom); all.Children.Add(head); all.Children.Add(foot); all.Children.Add(mid); Content = all;
         sign.Tick += (o, e) => { sign.Stop(); Icon = Source(Still.AppIcon(model.Current, 128)); };       // the taskbar icon follows once things settle
         Speak(); Play(Act.idle); Tab(tab); Refresh();
-        model.Changed += Refresh; model.Toggled += Refresh; model.Spoke += Speak; CompositionTarget.Rendering += Tick;
+        model.Changed += Refresh; model.Toggled += Refresh; model.Spoke += Speak;
+        StateChanged += (sender, args) => SyncRendering();
+        IsVisibleChanged += (sender, args) => SyncRendering();
+        Activated += (sender, args) => SyncRendering();
+        Deactivated += (sender, args) => SyncRendering();
         Closed += (o, e) => { model.Changed -= Refresh; model.Toggled -= Refresh; model.Spoke -= Speak; CompositionTarget.Rendering -= Tick; sign.Stop(); talk.IsOpen = false; canvas?.Dispose(); model.Save(); };
     }
 
@@ -173,6 +177,14 @@ sealed class Studio : Window
     }
     void Tab(int i) { tab = i; form = ""; Fill(); panel.ScrollToTop(); }
 
+    void SyncRendering()
+    {
+        CompositionTarget.Rendering -= Tick;
+        last = TimeSpan.Zero;
+        if (IsVisible && WindowState != WindowState.Minimized && (IsActive || !model.set.pausePreview))
+            CompositionTarget.Rendering += Tick;
+    }
+
     void Tick(object o, EventArgs e)
     {
         var now = ((RenderingEventArgs)e).RenderingTime; if (now == last || WindowState == WindowState.Minimized) return;
@@ -181,8 +193,12 @@ sealed class Studio : Window
         if (act.Duration() != null && anim.finished) Play(Act.idle);
         double z = 436 / 240.0 * VisualTreeHelper.GetDpi(this).DpiScaleX; int w = (int)(240 * z), h = (int)(220 * z);
         if (canvas == null || canvas.w != w) { canvas?.Dispose(); canvas = new Surface(w, h); frame = new WriteableBitmap(w, h, 96, 96, PixelFormats.Pbgra32, null); stage.Source = frame; }
+        var previous = canvas.painted;
         Still.Live(canvas, anim, model.Current, (float)z, 0, 0, bones);
-        Native.GdiFlush(); frame.WritePixels(new Int32Rect(0, 0, w, h), canvas.bits, w * h * 4, w * 4);
+        // Upload the old extent too, clearing any trail left behind as the pose changes.
+        var area = previous.IsEmpty ? new System.Drawing.Rectangle(0,0,w,h) : System.Drawing.Rectangle.Union(previous, canvas.painted);
+        Native.GdiFlush();
+        frame.WritePixels(new Int32Rect(area.X, area.Y, area.Width, area.Height), canvas.bits, w*h*4, w*4, area.X, area.Y);
     }
 
     static readonly Dictionary<string, BitmapSource> thumbs = new Dictionary<string, BitmapSource>();
@@ -391,6 +407,12 @@ sealed class Studio : Window
             updates.Add(_ => Sync());
             side.Children.Add(button);
         }
+        Preference("cursor.pausePreview", () => c.pausePreview, value => {
+            c.pausePreview = value;
+            model.SaveSoon();
+            SyncRendering();
+        }, "cursor.previewError");
+        Note(L("cursor.previewNote"));
         Preference("cursor.startup", LoginStart.Enabled, LoginStart.Set, "cursor.startError");
         Note(L("cursor.startNote"));
         Preference("cursor.mouse", () => model.mouseActions, model.SetMouseActions, "cursor.mouseError");

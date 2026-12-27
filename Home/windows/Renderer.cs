@@ -12,6 +12,7 @@ sealed class Surface : IDisposable
 {
     public readonly int w, h; public readonly IntPtr bits, dc; public readonly Bitmap bmp;
     readonly IntPtr dib, old;
+    public Rectangle painted;
     public Surface(int w, int h)
     {
         this.w = w; this.h = h; dc = Native.CreateCompatibleDC(IntPtr.Zero);
@@ -110,17 +111,46 @@ sealed unsafe class Renderer
     {
         var u = f.u; int n = Math.Min(100, f.prims.Count);
         u.view.x = scale; u.view.y = to.h; u.view.z = n; u.headC.x -= ox; u.headC.y -= oy;
+        // Union of projected capsules and their flattened ground shadows, in pixels.
+        // Smooth min never extends the union by more than the largest blend width.
+        float x0 = to.w, y0 = to.h, x1 = 0, y1 = 0, blend = 0;
+        float sx0=float.MaxValue, sy0=float.MaxValue, sx1=float.MinValue, sy1=float.MinValue;
+        void Include(V4 p, float sx, float sy)
+        {
+            float r = p.w, shadow = .85f*r;
+            x0 = Math.Min(x0, (p.x-r)*scale);
+            x1 = Math.Max(x1, (p.x+r)*scale);
+            y0 = Math.Min(y0, (p.y-r)*scale);
+            y1 = Math.Max(y1, (p.y+r)*scale);
+            sx0 = Math.Min(sx0, sx-shadow);
+            sx1 = Math.Max(sx1, sx+shadow);
+            sy0 = Math.Min(sy0, sy-shadow/2.1f);
+            sy1 = Math.Max(sy1, sy+shadow/2.1f);
+        }
         Prim* pr = stackalloc Prim[100];
         for (int i = 0; i < n; i++)
         {
             var q = f.prims[i];
             q.a.x -= ox; q.a.y -= oy; q.b.x -= ox; q.b.y -= oy; q.sh.x -= ox; q.sh.y -= oy; q.sh.z -= ox; q.sh.w -= oy; pr[i] = q;
+            blend = Math.Max(blend, q.up.w);
+            Include(q.a, q.sh.x, q.sh.y); Include(q.b, q.sh.z, q.sh.w);
         }
+        // Shadow falloff 9 + smooth-min width 6. Round outwards.
+        u.bounds = new V4(sx0-16, sy0-8, sx1+16, sy1+8);
         Target t; try { t = For(to.w, to.h); } catch (InvalidOperationException) { return false; }
         var update = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, IntPtr, void*, uint, uint, void>)Fn(ctx, 48);
         update(ctx, cbU, 0, IntPtr.Zero, &u, 0, 0); update(ctx, cbP, 0, IntPtr.Zero, pr, 0, 0);
         IntPtr rtv = t.rtv; IntPtr* cbs = stackalloc IntPtr[2]; cbs[0] = cbU; cbs[1] = cbP;
-        var v = new Viewport { w = to.w, h = to.h, max = 1 };
+        // Keep derivative quads and the four AA sample positions unchanged.
+        float pad = (blend + Math.Max(0, u.p1.y) + 3.5f)*scale + 2;
+        int left = Math.Max(0,(int)Math.Floor(Math.Min(x0-pad,u.bounds.x*scale-2))) & ~1;
+        int top = Math.Max(0,(int)Math.Floor(to.h-Math.Max(y1+pad,u.bounds.w*scale+2))) & ~1;
+        int right = Math.Min(to.w,(int)Math.Ceiling(Math.Max(x1+pad,u.bounds.z*scale+2)));
+        int bottom = Math.Min(to.h,(int)Math.Ceiling(to.h-Math.Min(y0-pad,u.bounds.y*scale-2)));
+        var v = new Viewport { x=left, y=top, w=Math.Max(1,right-left), h=Math.Max(1,bottom-top), max=1 };
+        to.painted = Rectangle.FromLTRB(left, top, right, bottom);
+        V4 clear = default;
+        ((delegate* unmanaged[Stdcall]<IntPtr,IntPtr,V4*,void>)Fn(ctx,50))(ctx,rtv,&clear);
         ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, IntPtr, void>)Fn(ctx, 33))(ctx, 1, &rtv, IntPtr.Zero);
         ((delegate* unmanaged[Stdcall]<IntPtr, uint, Viewport*, void>)Fn(ctx, 44))(ctx, 1, &v);
         ((delegate* unmanaged[Stdcall]<IntPtr, int, void>)Fn(ctx, 24))(ctx, 4);

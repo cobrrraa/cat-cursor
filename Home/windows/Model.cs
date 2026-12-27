@@ -23,6 +23,7 @@ sealed class Settings
     public string selected = "tortie", language = "ru", look = "yarn", toy = "yarn";       // no language follows the computer
     public bool enabled = true, naps = true, sounds = false;
     public volatile bool mouseActions;
+    public bool pausePreview;
     public Settings Copy() => (Settings)MemberwiseClone();
     public double size = 93, opacity = 1, soundVolume = 0.5;
 }
