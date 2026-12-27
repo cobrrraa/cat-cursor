@@ -1,0 +1,37 @@
+name: Cat Cursor Home
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['Home/**', '.github/workflows/home.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Windows x64 with Roslyn 4.12.0
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'https://api.nuget.org/v3-flatcontainer/microsoft.net.compilers.toolset/4.12.0/microsoft.net.compilers.toolset.4.12.0.nupkg'
+          Invoke-WebRequest $url -OutFile compiler.zip
+          if ((Get-FileHash compiler.zip).Hash -ne 'FE24EF31A6FFCB7C49383D2FD362763DEE291AD9B9D98CC0C19EF80203B99EBC') {
+            throw 'Unexpected compiler package hash'
+          }
+          Expand-Archive compiler.zip -DestinationPath compiler
+          ./Home/build.ps1 -Compiler compiler/tasks/net472/csc.exe
+          $hash = (Get-FileHash Home/CatCursorHome.exe).Hash.ToLowerInvariant()
+          "$hash  CatCursorHome.exe" | Set-Content Home/SHA256SUMS.txt -Encoding ascii
+          Write-Host $hash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CatCursorHome-win-x64
+          if-no-files-found: error
+          path: |
+            Home/CatCursorHome.exe
+            Home/SHA256SUMS.txt
