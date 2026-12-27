@@ -35,8 +35,8 @@ sealed class Style
     public static string Word(Animal a) => new[] { "MEOW!", "YIP!", "SQUEAK!", "ROAR!", "WOOF!", "HEY!" }[(int)a];
 
     public static readonly Style[] Builtins = {
-        new Style { id="tortie", name="My cat", portrait=1, fur="27252D", fur2="DCAC77", eye="BFD078", pupil="16131E", pupilSize=.68f, eyeSize=1.01f, inner="99756A", accent="EA9961", pattern=Pattern.patches, head=1.04f, ears=1.04f, chub=1.11f, tail=1.06f, fluff=3f, outlineWidth=.7f },
-        new Style { id="sable", name="My dog", portrait=2, animal=Animal.dog, fur="191C23", fur2="CEAA7E", eye="996539", pupil="13151D", pupilSize=.74f, eyeSize=1.02f, inner="716461", accent="F7B960", pattern=Pattern.patches, nose=true, head=1.05f, ears=1.02f, tail=1.04f, fluff=1.83f, chub=1.04f, word="WOOF!", outlineWidth=.7f },
+        new Style { id="tortie", name="My cat", portrait=1, fur="27252D", fur2="DCAC77", eye="BFD078", pupil="16131E", pupilSize=.68f, eyeSize=1.01f, inner="99756A", accent="EA9961", pattern=Pattern.patches, bodyLength=1.28f, head=1.04f, ears=1.04f, chub=1.11f, tail=1.06f, fluff=3f, outlineWidth=.7f },
+        new Style { id="sable", name="My dog", portrait=2, animal=Animal.dog, fur="191C23", fur2="CEAA7E", eye="996539", pupil="13151D", pupilSize=.74f, eyeSize=1.02f, inner="716461", accent="F7B960", pattern=Pattern.patches, nose=true, bodyLength=1.12f, head=1.05f, ears=1.02f, tail=1.04f, fluff=1.83f, chub=1.04f, word="WOOF!", outlineWidth=.7f },
         new Style {
             id = "lyutsik", name = "Lyutsik", portrait = 3, pattern = Pattern.tabby,
             fur = "BDB9B5", fur2 = "474247", inner = "C69892", eye = "FFB124", pupil = "20191D",

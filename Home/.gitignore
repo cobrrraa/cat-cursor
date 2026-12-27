@@ -1,1 +1,6 @@
 CatCursorHome.exe
+SHA256SUMS.txt
+assets/
+rust/target/
+editor/CatCursorEditor.exe
+editor/RenderPreview.exe

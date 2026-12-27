@@ -13,9 +13,10 @@ sealed class Surface : IDisposable
     public readonly int w, h; public readonly IntPtr bits, dc; public readonly Bitmap bmp;
     readonly IntPtr dib, old;
     public Rectangle painted;
-    public Surface(int w, int h)
+    public readonly bool overlay;
+    public Surface(int w, int h, bool overlay = false)
     {
-        this.w = w; this.h = h; dc = Native.CreateCompatibleDC(IntPtr.Zero);
+        this.overlay = overlay; this.w = w; this.h = h; dc = Native.CreateCompatibleDC(IntPtr.Zero);
         var bi = new Native.BITMAPINFO { size = 40, w = w, h = -h, planes = 1, bpp = 32 };
         dib = Native.CreateDIBSection(dc, ref bi, 0, out bits, IntPtr.Zero, 0);
         if (dib == IntPtr.Zero) throw new InvalidOperationException("Windows could not make a picture of " + w + " x " + h);
@@ -34,15 +35,17 @@ sealed unsafe class Renderer
 
     IntPtr dev, ctx, vs, ps, cbU, cbP;
     sealed class Target { public int w, h; public IntPtr tex, rtv, staging; public long used; }
+    Target petTarget;
     readonly List<Target> targets = new List<Target>(); long clock;
 
     [StructLayout(LayoutKind.Sequential)] struct Tex2D { public int w, h, mips, array, format, sampleCount, sampleQuality, usage, bind, cpu, misc; }
     [StructLayout(LayoutKind.Sequential)] struct Buf { public int size, usage, bind, cpu, misc, stride; }
+    [StructLayout(LayoutKind.Sequential)] struct GpuPrim { public Prim shape; public V4 bodyBox, shadowBox; }
+    [StructLayout(LayoutKind.Sequential)] struct Box { public int left, top, front, right, bottom, back; }
     [StructLayout(LayoutKind.Sequential)] struct Mapped { public IntPtr data; public int row, depth; }
     [StructLayout(LayoutKind.Sequential)] struct Viewport { public float x, y, w, h, min, max; }
 
     [DllImport("d3d11.dll")] static extern int D3D11CreateDevice(IntPtr adapter, int type, IntPtr sw, uint flags, IntPtr levels, uint nLevels, uint sdk, out IntPtr dev, out int level, out IntPtr ctx);
-    [DllImport("d3dcompiler_47.dll")] static extern int D3DCompile(byte[] src, IntPtr n, string name, IntPtr defines, IntPtr include, string entry, string target, uint f1, uint f2, out IntPtr code, out IntPtr errors);
 
     static void* Fn(IntPtr o, int i) => (*(void***)o)[i];
     static void Ok(int hr, string what) { if (hr < 0) throw new InvalidOperationException(what + " failed (0x" + hr.ToString("X8") + ")"); }
@@ -55,25 +58,27 @@ sealed unsafe class Renderer
         int hr = D3D11CreateDevice(IntPtr.Zero, 1, IntPtr.Zero, 0x20, IntPtr.Zero, 0, 7, out dev, out _, out ctx);
         Software = hr < 0;
         if (hr < 0) Ok(D3D11CreateDevice(IntPtr.Zero, 5, IntPtr.Zero, 0x20, IntPtr.Zero, 0, 7, out dev, out _, out ctx), "Starting Direct3D 11");
-        IntPtr a = Compile("vs", "vs_4_0"), b = Compile("fs", "ps_4_0"), s;
-        Ok(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, IntPtr, IntPtr*, int>)Fn(dev, 12))(dev, Ptr(a), Size(a), IntPtr.Zero, &s), "Vertex shader"); vs = s;
-        Ok(((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, IntPtr, IntPtr*, int>)Fn(dev, 15))(dev, Ptr(b), Size(b), IntPtr.Zero, &s), "Pixel shader"); ps = s;
-        Release(ref a); Release(ref b);
-        cbU = Buffer(sizeof(Uniforms)); cbP = Buffer(sizeof(Prim) * 100);
+        vs = LoadShader("vs.cso", 12);
+        ps = LoadShader("fs.cso", 15);
+        cbU = Buffer(sizeof(Uniforms)); cbP = Buffer(sizeof(GpuPrim) * 100);
     }
     void Reset()        // the graphics driver was updated or crashed: start over
     {
         foreach (var t in targets) Free(t);
-        targets.Clear(); Release(ref cbU); Release(ref cbP); Release(ref vs); Release(ref ps); Release(ref ctx); Release(ref dev); Create();
+        targets.Clear(); petTarget = null; Release(ref cbU); Release(ref cbP); Release(ref vs); Release(ref ps); Release(ref ctx); Release(ref dev); Create();
     }
-    static IntPtr Ptr(IntPtr blob) => ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr>)Fn(blob, 3))(blob);
-    static IntPtr Size(IntPtr blob) => ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr>)Fn(blob, 4))(blob);
-    static IntPtr Compile(string entry, string target)
+    IntPtr LoadShader(string resource, int slot)
     {
-        byte[] src; using (var r = Assembly.GetExecutingAssembly().GetManifestResourceStream("cat.hlsl")) using (var m = new MemoryStream()) { r.CopyTo(m); src = m.ToArray(); }
-        int hr = D3DCompile(src, (IntPtr)src.Length, "cat.hlsl", IntPtr.Zero, IntPtr.Zero, entry, target, 1 << 15, 0, out var code, out var err);
-        if (hr < 0) throw new InvalidOperationException("Shader: " + (err == IntPtr.Zero ? hr.ToString("X8") : Marshal.PtrToStringAnsi(Ptr(err))));
-        Release(ref err); return code;
+        using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(resource))
+        {
+            if (stream == null) throw new InvalidDataException(resource);
+            var data = new BinaryReader(stream).ReadBytes(checked((int)stream.Length));
+            IntPtr shader;
+            fixed (byte* bytes = data)
+                Ok(((delegate* unmanaged[Stdcall]<IntPtr, byte*, IntPtr, IntPtr, IntPtr*, int>)Fn(dev, slot))
+                    (dev, bytes, (IntPtr)data.Length, IntPtr.Zero, &shader), resource);
+            return shader;
+        }
     }
     IntPtr Buffer(int size)
     {
@@ -81,12 +86,43 @@ sealed unsafe class Renderer
         Ok(((delegate* unmanaged[Stdcall]<IntPtr, Buf*, IntPtr, IntPtr*, int>)Fn(dev, 3))(dev, &d, IntPtr.Zero, &p), "Buffer"); return p;
     }
     static void Free(Target t) { Release(ref t.rtv); Release(ref t.tex); Release(ref t.staging); }
+    public static void ReleaseStudioTargets()
+    {
+        Renderer renderer;
+        lock (gate) renderer = shared;
+        renderer?.Trim();
+    }
+    void Trim()
+    {
+        lock (this)
+        {
+            // The context also retains a reference to the last bound render target.
+            ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, IntPtr, void>)Fn(ctx, 33))(ctx, 0, null, IntPtr.Zero);
+            for (int i = targets.Count - 1; i >= 0; --i)
+            {
+                if (targets[i] == petTarget) continue;
+                Free(targets[i]);
+                targets.RemoveAt(i);
+            }
+        }
+    }
     Target For(int w, int h)
     {
         var t = targets.Find(x => x.w == w && x.h == h);
         if (t == null)
         {
-            if (targets.Count >= 6) { targets.Sort((a, b) => a.used.CompareTo(b.used)); Free(targets[0]); targets.RemoveAt(0); }
+            // Keep room for both live sizes (overlay and preview) even at very high DPI.
+            long bytes = 8L * w * h;
+            foreach (var old in targets) bytes += 8L * old.w * old.h;
+            while (targets.Count >= 6 || (targets.Count > 1 && bytes > 16L * 1024 * 1024))
+            {
+                targets.Sort((a, b) => a.used.CompareTo(b.used));
+                var old = targets[0];
+                if (old == petTarget) petTarget = null;
+                bytes -= 8L * old.w * old.h;
+                Free(old);
+                targets.RemoveAt(0);
+            }
             t = new Target { w = w, h = h }; IntPtr p;
             var make = (delegate* unmanaged[Stdcall]<IntPtr, Tex2D*, IntPtr, IntPtr*, int>)Fn(dev, 5);
             var d = new Tex2D { w = w, h = h, mips = 1, array = 1, format = 87, sampleCount = 1, bind = 0x20 };       // BGRA, render target
@@ -127,17 +163,24 @@ sealed unsafe class Renderer
             sy0 = Math.Min(sy0, sy-shadow/2.1f);
             sy1 = Math.Max(sy1, sy+shadow/2.1f);
         }
-        Prim* pr = stackalloc Prim[100];
+        // Center and half extent. The extra margin keeps rounding in the conservative direction.
+        static V4 Bounds(float ax, float ay, float bx, float by, float radius) =>
+            new V4((ax+bx)*.5f, (ay+by)*.5f, Math.Abs(ax-bx)*.5f+radius+.02f, Math.Abs(ay-by)*.5f+radius+.02f);
+        GpuPrim* pr = stackalloc GpuPrim[100];
         for (int i = 0; i < n; i++)
         {
             var q = f.prims[i];
-            q.a.x -= ox; q.a.y -= oy; q.b.x -= ox; q.b.y -= oy; q.sh.x -= ox; q.sh.y -= oy; q.sh.z -= ox; q.sh.w -= oy; pr[i] = q;
+            q.a.x -= ox; q.a.y -= oy; q.b.x -= ox; q.b.y -= oy; q.sh.x -= ox; q.sh.y -= oy; q.sh.z -= ox; q.sh.w -= oy; pr[i].shape = q;
+            float radius = Math.Max(q.a.w, q.b.w);
+            pr[i].bodyBox = Bounds(q.a.x, q.a.y, q.b.x, q.b.y, radius);
+            pr[i].shadowBox = Bounds(q.sh.x, q.sh.y * 2.1f, q.sh.z, q.sh.w * 2.1f, radius * .85f);
             blend = Math.Max(blend, q.up.w);
             Include(q.a, q.sh.x, q.sh.y); Include(q.b, q.sh.z, q.sh.w);
         }
         // Shadow falloff 9 + smooth-min width 6. Round outwards.
         u.bounds = new V4(sx0-16, sy0-8, sx1+16, sy1+8);
         Target t; try { t = For(to.w, to.h); } catch (InvalidOperationException) { return false; }
+        if (to.overlay) petTarget = t;
         var update = (delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, IntPtr, void*, uint, uint, void>)Fn(ctx, 48);
         update(ctx, cbU, 0, IntPtr.Zero, &u, 0, 0); update(ctx, cbP, 0, IntPtr.Zero, pr, 0, 0);
         IntPtr rtv = t.rtv; IntPtr* cbs = stackalloc IntPtr[2]; cbs[0] = cbU; cbs[1] = cbP;
@@ -148,7 +191,11 @@ sealed unsafe class Renderer
         int right = Math.Min(to.w,(int)Math.Ceiling(Math.Max(x1+pad,u.bounds.z*scale+2)));
         int bottom = Math.Min(to.h,(int)Math.Ceiling(to.h-Math.Min(y0-pad,u.bounds.y*scale-2)));
         var v = new Viewport { x=left, y=top, w=Math.Max(1,right-left), h=Math.Max(1,bottom-top), max=1 };
-        to.painted = Rectangle.FromLTRB(left, top, right, bottom);
+        var extent = Rectangle.Intersect(new Rectangle(0, 0, to.w, to.h), Rectangle.FromLTRB(left, top, right, bottom));
+        // Include the old pose to erase its trail, even after switching from a sticker or GDI effects.
+        // Initialize the entire DIB on first draw. Keep the old bounds intact if Map fails.
+        var dirty = to.painted.IsEmpty ? new Rectangle(0, 0, to.w, to.h) :
+            extent.IsEmpty ? to.painted : Rectangle.Union(to.painted, extent);
         V4 clear = default;
         ((delegate* unmanaged[Stdcall]<IntPtr,IntPtr,V4*,void>)Fn(ctx,50))(ctx,rtv,&clear);
         ((delegate* unmanaged[Stdcall]<IntPtr, uint, IntPtr*, IntPtr, void>)Fn(ctx, 33))(ctx, 1, &rtv, IntPtr.Zero);
@@ -158,10 +205,17 @@ sealed unsafe class Renderer
         ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, uint, void>)Fn(ctx, 9))(ctx, ps, IntPtr.Zero, 0);
         ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, IntPtr*, void>)Fn(ctx, 16))(ctx, 0, 2, cbs);
         ((delegate* unmanaged[Stdcall]<IntPtr, uint, uint, void>)Fn(ctx, 13))(ctx, 3, 0);
-        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, IntPtr, void>)Fn(ctx, 47))(ctx, t.staging, t.tex);
+        // CopySubresourceRegion into the top-left of the staging texture.
+        var box = new Box { left=dirty.Left, top=dirty.Top, right=dirty.Right, bottom=dirty.Bottom, back=1 };
+        ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, uint, uint, uint, IntPtr, uint, Box*, void>)Fn(ctx, 46))
+            (ctx, t.staging, 0, 0, 0, 0, t.tex, 0, &box);
         Mapped m;
         if (((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, int, uint, Mapped*, int>)Fn(ctx, 14))(ctx, t.staging, 0, 1, 0, &m) < 0) return false;
-        for (int y = 0; y < to.h; y++) System.Buffer.MemoryCopy((byte*)m.data + y * m.row, (byte*)to.bits + y * to.w * 4, to.w * 4, to.w * 4);
+        int rowBytes = dirty.Width * 4;
+        byte* dst = (byte*)to.bits + (dirty.Top * to.w + dirty.Left) * 4;
+        for (int y = 0; y < dirty.Height; y++)
+            System.Buffer.MemoryCopy((byte*)m.data + y * m.row, dst + y * to.w * 4, rowBytes, rowBytes);
+        to.painted = extent;
         ((delegate* unmanaged[Stdcall]<IntPtr, IntPtr, uint, void>)Fn(ctx, 15))(ctx, t.staging, 0);
         return true;
     }

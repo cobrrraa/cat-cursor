@@ -75,7 +75,7 @@ sealed class Animator
     public float phase;             // walk cycle
     public float gait = 1.3f;       // cycles per second, set by the follower
     public bool held;               // button still down: keep the paw on the ground
-    public float rollAngle, rollSpeed = 5, loudness = 0.7f;
+    public float rollAngle, rollSpeed = 5;
     float blinkAt = 2, twitchAt = 3;
     public Plaything toys = Plaything.yarn, toy = Plaything.yarn;     // what it may play with, and the toy in use
     public float toyTime, toyShow;      // it pops in, and shrinks away when play stops

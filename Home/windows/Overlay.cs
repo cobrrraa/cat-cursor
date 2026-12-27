@@ -17,7 +17,7 @@ class Layer : NativeWindow, IDisposable
         if(m.Msg==0x21){m.Result=(IntPtr)3;return;}
         base.WndProc(ref m);
     }
-    public Surface Canvas(int w, int h) { if (s == null || s.w != w || s.h != h) { s?.Dispose(); s = new Surface(w, h); } return s; }
+    public Surface Canvas(int w, int h) { if (s == null || s.w != w || s.h != h) { s?.Dispose(); s = new Surface(w, h, overlay: true); } return s; }
     public void Present(int x, int y, double alpha)
     {
         var at = new Native.POINT { x = x, y = y }; var zero = new Native.POINT(); var size = new Native.SIZE { w = s.w, h = s.h };
@@ -148,7 +148,7 @@ sealed class Overlay
                     if(!model.mouseActions && ears!=null){ears.Dispose();ears=null;}
                     if(model.mouseActions && ears==null)ears=new Ears();
                     if(Interlocked.Exchange(ref toss,0)!=0){if(yarn.Present)yarn.Remove();else yarn.Toss();}
-                    var m=new MouseSample {p=new P2(at.x/S,-at.y/S),typed=false,busy=false,small=false,volume=null};
+                    var m=new MouseSample {p=new P2(at.x/S,-at.y/S),typed=false,busy=false,small=false};
                     if(ears!=null){
                         m.left=swapped?ears.secondary:ears.primary;m.right=swapped?ears.primary:ears.secondary;
                         m.other=ears.middle;m.leftClicks=swapped?ears.right:ears.left;
@@ -157,7 +157,6 @@ sealed class Overlay
                     }
                     double k=model.set.size/100;follower.size=k;follower.allowSleep=model.set.naps;follower.toy=Toys.Read(model.set.toy);
                     follower.step(dt,m);
-                    if(follower.cue is Act cue)model.Sound(cue);
                     double z=S*k*follower.shrink,x0=follower.pos.x*S-Rig.OriginX*z,y0=-follower.pos.y*S+Rig.OriginY*z;
                     var style = model.Current;
                     if (style.IsLyutsik)

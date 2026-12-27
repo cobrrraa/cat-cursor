@@ -205,13 +205,12 @@ sealed class Rig
         }
         bool fox = s.animal == Animal.fox;
         if(dog){
-            Add(H(-4,0,0),17*hs,H(6,0,-3),15*hs,Part.head,4,U);
-            Add(H(7,0,-5),11*hs,H(21,0,-7),7.6f*hs,Part.muzzle,5,U);
-            Add(H(14,0,-10),6.8f*hs,H(20,0,-10),5.7f*hs,Part.muzzle,2,U);
-            Add(H(25,0,-4),4*hs,H(26,0,-4),3.7f*hs,Part.muzzle,1,U,0,1,2);
+            Add(H(-3,0,.5f),17.5f*hs,H(5,0,-2.5f),15.5f*hs,Part.head,5,U);
+            Add(H(6,0,-5),10.5f*hs,H(16.8f,0,-6.2f),7.8f*hs,Part.muzzle,5.5f,U);
+            Add(H(11,0,-9.2f),6.8f*hs,H(16.2f,0,-9.2f),6.0f*hs,Part.muzzle,3,U);
             foreach(float d in new[]{-1f,1f}){
-                Add(H(-4,d*10,-3),9*hs,H(-6,d*19,-6),1,Part.head,3,U);
-                Add(H(-6,d*10,-6),7*hs,H(-7,d*17,-11),1,Part.head,3,U);
+                Add(H(-4,d*10,-3),9*hs,H(-6,d*18.5f,-6),2,Part.head,3.5f,U);
+                Add(H(-6,d*10,-6),7*hs,H(-7,d*16.5f,-11),2,Part.head,3.5f,U);
             }
         }
         else if (fox || s.animal == Animal.dog) Add(H(8, 0, -6), 10 * hs, H(fox ? 23 : 19, 0, -7), (fox ? 3.2f : 7) * hs, Part.muzzle, 5, U);
@@ -219,11 +218,11 @@ sealed class Rig
 
         if(cat){
             foreach(float d in new[]{-1f,1f}){
-                for(int j=0;j<4;j++)
-                    Add(H(-3,d*(12-j*.6f),2-4*j),7,H(-6,d*(24-1.6f*j),-2-5*j),1.2f,Part.neck,3,U,j*.2f,(j+1)*.2f,d);
-                Add(H(-1,d*7,-10),9,H(2,d*6,-24),2,Part.neck,4,U,0,1,d);
+                Add(H(-2.5f,d*11.5f,.5f),8.5f,H(-5,d*17.5f,-3.5f),6.2f,Part.neck,7,U,.1f,.45f,d);
+                Add(H(-3,d*11,-5.5f),9,H(-4.5f,d*16,-11.5f),6.8f,Part.neck,7,U,.35f,.75f,d);
+                Add(H(-1,d*7.5f,-10.5f),9.5f,H(1.5f,d*7,-19.5f),5.6f,Part.neck,6.5f,U,0,1,d);
             }
-            Add(H(5,0,-12),9,H(6,0,-27),2,Part.neck,4,U,0,1);
+            Add(H(3.5f,0,-11),10,H(4,0,-20),6,Part.neck,6.5f,U,0,1);
         }
         // Ears
         float e = s.ears, back = pose.earBack;

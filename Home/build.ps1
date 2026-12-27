@@ -1,15 +1,35 @@
-param([Parameter(Mandatory=$true)][string]$Compiler)
-$ErrorActionPreference='Stop'
-$compilerPath=(Resolve-Path -LiteralPath $Compiler).Path
-Push-Location "$PSScriptRoot\windows"
+param(
+    [Parameter(Mandatory = $true)][string]$Compiler,
+    [string]$Cargo = "cargo"
+)
+$ErrorActionPreference = 'Stop'
+$compilerPath = (Resolve-Path -LiteralPath $Compiler).Path
+$homeDir = $PSScriptRoot
+$assetsDir = Join-Path $homeDir 'assets'
+New-Item -ItemType Directory -Force -Path $assetsDir | Out-Null
+
+# 1. Precompile HLSL shaders (vs_4_0, ps_4_0) via system d3dcompiler_47.dll
+$shaderTool = Join-Path $assetsDir 'CompileShaders.exe'
 try {
-  $fx="$env:windir\Microsoft.NET\Framework64\v4.0.30319"
-  $options=@('/nologo','/langversion:12','/deterministic+','/optimize+','/unsafe+','/platform:x64','/codepage:65001','/target:winexe','/out:..\CatCursorHome.exe','/win32manifest:app.manifest','/win32icon:paw.ico','/resource:cat.hlsl,cat.hlsl',"/lib:$fx,$fx\WPF",'/r:PresentationCore.dll,PresentationFramework.dll,WindowsBase.dll,System.Xaml.dll,System.Web.Extensions.dll,System.Windows.Forms.dll,System.Drawing.dll,WindowsFormsIntegration.dll')
-  foreach($asset in (Get-ChildItem ..\Sounds\*.wav,..\Languages\*.json | Sort-Object Name)){
-    $name=if($asset.Extension -eq '.json'){'lang.'+$asset.Name}else{$asset.Name}
-    $options+="/resource:$($asset.FullName),$name"
-  }
-  $files=@('Effects.cs','Follower.cs','FirstRun.cs','Lang.cs','LoginStart.cs','Maths.cs','Model.cs','Native.cs','Overlay.cs','Play.cs','Pose.cs','Program.cs','Renderer.cs','Rig.cs','Sounds.cs','Still.cs','Studio.cs','Style.cs','Toys.cs')
-  & $compilerPath @options @files
-  if($LASTEXITCODE){throw 'Compilation failed'}
-}finally{Pop-Location}
+    & $compilerPath /nologo /langversion:12 /unsafe+ /platform:x64 /target:exe "/out:$shaderTool" (Join-Path $homeDir 'windows\CompileShaders.cs')
+    if ($LASTEXITCODE) { throw 'Shader compiler build failed' }
+    & $shaderTool (Join-Path $homeDir 'windows\cat.hlsl') $assetsDir
+    if ($LASTEXITCODE) { throw 'Shader compilation failed' }
+} finally {
+    if (Test-Path -LiteralPath $shaderTool) { Remove-Item -LiteralPath $shaderTool -Force }
+}
+
+# 2. Build embedded C# WPF settings editor
+& (Join-Path $homeDir 'editor\build-editor.ps1') -Compiler $compilerPath
+
+# 3. Build single-EXE Rust Core (embeds precompiled shaders, languages, icon, manifest, and CatCursorEditor.exe)
+Push-Location (Join-Path $homeDir 'rust')
+try {
+    & $Cargo build --release --features production --bin CatCursorHomeRust
+    if ($LASTEXITCODE) { throw 'Rust Core build failed' }
+} finally {
+    Pop-Location
+}
+
+Copy-Item (Join-Path $homeDir 'rust\target\release\CatCursorHomeRust.exe') (Join-Path $homeDir 'CatCursorHome.exe') -Force
+Write-Host "Built $(Join-Path $homeDir 'CatCursorHome.exe') successfully."

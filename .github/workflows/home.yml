@@ -9,12 +9,12 @@ permissions:
 jobs:
   build:
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Build Windows x64 with Roslyn 4.12.0
+      - name: Build CatCursorHome.exe (Rust Core + embedded WPF Editor)
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

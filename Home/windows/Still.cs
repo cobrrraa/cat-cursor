@@ -97,6 +97,19 @@ static class Sticker
 {
     static readonly Dictionary<string, Bitmap> cache = new Dictionary<string, Bitmap>();
     const int N = 360;
+    static string recent;
+    public static void Trim()
+    {
+        lock (cache)
+        {
+            // Leave a recently drawn sticker available to the overlay.
+            Bitmap keep = null;
+            if (recent != null) cache.TryGetValue(recent, out keep);
+            foreach (var image in cache.Values) if (image != keep) image.Dispose();
+            cache.Clear();
+            if (keep != null) cache[recent] = keep;
+        }
+    }
 
     /// Uses a cached sticker bitmap under the cache lock, since GDI+ forbids reading one Bitmap from multiple threads at once.
     public static void Use(Style s, Action<Bitmap> draw)
@@ -106,9 +119,10 @@ static class Sticker
         {
             if (!cache.TryGetValue(key, out var hit))
             {
-                if (cache.Count > 30) { foreach (var old in cache.Values) old.Dispose(); cache.Clear(); }
+                if (cache.Count >= 8) Trim();
                 cache[key] = hit = Make(s);
             }
+            recent = key;
             draw(hit);
         }
     }

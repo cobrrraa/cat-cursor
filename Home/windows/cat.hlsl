@@ -1,5 +1,5 @@
 // The Mac shader, in HLSL.
-struct Prim { float4 a, b, sh, up, info; };
+struct Prim { float4 a, b, sh, up, info, bodyBox, shadowBox; };
 struct U { float4 view, headC, headF, headL, headU, fur, fur2, eye, pupil, outline, lineC, inner, acc, p1, p2, bounds, p3; };
 cbuffer C0 : register(b0) { U u; };
 cbuffer C1 : register(b1) { Prim pr[100]; };
@@ -28,6 +28,10 @@ float4 shade(float2 at) {
     float dEar = 1e3, dEar2 = 1e3, contact = 1e3; int win = 0, near = 0; float wt = 0, nt = 0; float3 nrm = float3(0, 0, 1);
     [loop] for (int i = 0; i < n; i++) {
         Prim q = pr[i];
+        // Outside the expanded box d cannot win, affect smooth-min, or reach any
+        // head, leg or ear detail. Keep the original order of all other tests.
+        float reach = max(2 + aa, max(nearest, D + q.up.w));
+        [branch] if (any(abs(p - q.bodyBox.xy) > q.bodyBox.zw + reach)) continue;
         float d = cone(p, q.a.xy, q.b.xy, q.a.w, q.b.w);
         D = smin(D, d, q.up.w);
         float2 ba = q.b.xy - q.a.xy; float t = clamp(dot(p - q.a.xy, ba) / max(dot(ba, ba), 1e-3), 0.0, 1.0);
@@ -49,7 +53,10 @@ float4 shade(float2 at) {
         Prim q = pr[j];
         int part = int(q.info.x);
         // The shadow lies on the ground, so it is as squashed as the ground is.
-        float2 gy = float2(1, 2.1); float ds = cone(p * gy, q.sh.xy * gy, q.sh.zw * gy, q.a.w * .85, q.b.w * .85);
+        float2 gy = float2(1, 2.1);
+        // Beyond S+6 smooth-min is unchanged. Contact fades to zero at 8.
+        [branch] if (any(abs(p * gy - q.shadowBox.xy) > q.shadowBox.zw + max(8, S + 6))) continue;
+        float ds = cone(p * gy, q.sh.xy * gy, q.sh.zw * gy, q.a.w * .85, q.b.w * .85);
         S = smin(S, ds, 6); if (part == 7) contact = min(contact, ds);
       }
     }
@@ -99,10 +106,9 @@ float4 shade(float2 at) {
                 col=lerp(col,float3(.73,.7,.66),.85*(1-smoothstep(.32,.54,length(float2(l,uu+.61)))));
             }
             if(part==12){
-                float silver=smoothstep(.02,.84,T*.48-dorsal*.86+.11*sin(nrm.x*22+dorsal*6));
-                silver=max(silver,.6*smoothstep(.25,.68,T)*smoothstep(.06,.68,abs(nrm.x)));
-                col=lerp(col,float3(.75,.76,.76),silver*.86);
-                if(w.info.w==2) col=float3(.035,.04,.055)+.16*pow(sheen,5);
+                // Keep the top bridge of the muzzle dark, with soft silvery-white frosting on the sides and chin.
+                float frost=smoothstep(.18,.88,T)*smoothstep(-.08,.78,-dorsal+.42*abs(nrm.x)+.07*sin(nrm.x*22+dorsal*6));
+                col=lerp(col,float3(.76,.77,.77),frost*.72);
             }
             if(part==1)col=lerp(col,float3(.76,.71,.64),.8*smoothstep(.54,.91,-dorsal));
             if(part==7){m=.78;col=float3(.88,.85,.82);}
@@ -276,8 +282,8 @@ float4 shade(float2 at) {
         }
     }
     if ((u.p2.z > 0 || u.p3.z == 1 || u.p3.z == 4) && isHead && vF.z > -.25) { // nose, sits on the muzzle tip
-        float reach = u.p3.w==3?1.39:u.p3.z == 1 ? 1.34 : (u.p3.z == 4 ? 1.36 : (u.p3.z == 3 ? 1.12 : .97));
-        float2 c = u.headC.xy + (vF.xy * reach - vU.xy * (u.p3.w==3?.21:reach > 1.05 ? .24 : .26)) * u.headC.w;
+        float reach = u.p3.w==3?1.18:u.p3.z == 1 ? 1.34 : (u.p3.z == 4 ? 1.36 : (u.p3.z == 3 ? 1.12 : .97));
+        float2 c = u.headC.xy + (vF.xy * reach - vU.xy * (u.p3.w==3?.25:reach > 1.05 ? .24 : .26)) * u.headC.w;
         float2 g = (p - c) / u.headC.w; float3 nc = reach > 1.05 ? float3(.1, .07, .07) : float3(.93, .50, .55);
         float w2 = (reach > 1.05 ? .15 : .085) * max(.55, abs(vF.z)), h2 = reach > 1.05 ? .11 : .06;
         if (lyutsik) {
@@ -291,12 +297,13 @@ float4 shade(float2 at) {
             float fa=aa/u.headC.w;
             float2 muzzle=float2(dot(g,vL.xy),dot(g,vU.xy));
             float2 a=float2(abs(muzzle.x),muzzle.y);
-            float grin=abs(a.y+.253-.41*a.x*a.x)-.014;
-            if(u.p2.x<=.03 && vF.z>.6)
-                col=lerp(col,float3(.06,.06,.085),cover(min(max(grin,a.x-.25),max(a.x-.018,abs(a.y+.15)-.1)),fa));
-            float2 ng=a/float2(.21*max(.52,vF.z),.149);
-            float nd=length(ng*float2(1-.22*ng.y,1))-.99;
-            float3 nose=float3(.035,.04,.058)+.21*cover(length((ng-float2(.12,.52))*float2(.62,1))-.32,fa*6);
+            // Soft, subtle mouth line right below the nose (no harsh vertical smudge).
+            float mouth=max(abs(a.y+.18-.28*a.x*a.x)-.011,a.x-.16);
+            if(u.p2.x<=.03 && vF.z>.55)
+                col=lerp(col,float3(.08,.08,.10),cover(mouth,fa)*.65);
+            float2 ng=a/float2(.19*max(.55,vF.z),.135);
+            float nd=length(ng*float2(1-.20*ng.y,1))-.96;
+            float3 nose=float3(.04,.045,.06)+.24*cover(length((ng-float2(.16,.46))*float2(.65,1))-.30,fa*6);
             col=lerp(col,nose,cover(nd*.15,fa));
         } else col = lerp(col, nc, cover((length(g / float2(w2, h2)) - 1) * h2, aa / u.headC.w));
     }

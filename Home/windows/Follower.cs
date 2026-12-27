@@ -12,7 +12,6 @@ struct MouseSample
     public bool left, right, other;                     // currently held
     public int leftClicks, rightClicks, otherClicks;    // new presses since last frame
     public double scroll;
-    public float? volume;                               // set when the volume just changed
     public bool busy, small, typed;
 }
 
@@ -26,7 +25,6 @@ sealed class Follower
     public Plaything toy = Plaything.none;      // what it plays with when nothing happens
     public double calm; double playFrom = 12, playFor = 15;   // calm: no mouse and no keyboard
     public double shrink = 1, idle, gap;
-    public Act? cue;                    // set for the one frame where a move with a sound begins
     P2? last, trail, downAt;            // trail: dragged behind the pointer like a leash, so the cat faces where it is going
     double velocity, scrollIdle = 9, dirX, runX, runStart, clock, cooldown, nextStretch = 14;
     float wanted = -2.3f; bool dragging;
@@ -34,7 +32,7 @@ sealed class Follower
 
     public void step(double dt, MouseSample m)
     {
-        clock += dt; cooldown -= dt; cue = null;
+        clock += dt; cooldown -= dt;
         var from = last ?? m.p; last = m.p;
         double dx = m.p.x - from.x, moved = hypot(dx, m.p.y - from.y), wasIdle = idle;
         if (moved > 0.5 || m.leftClicks + m.rightClicks + m.otherClicks > 0 || m.scroll != 0) idle = 0; else idle += dt;
@@ -100,23 +98,17 @@ sealed class Follower
         if (!m.left) { downAt = null; dragging = false; } else if (downAt is P2 d && hypot(m.p.x - d.x, m.p.y - d.y) > 6) dragging = true;
         scrollIdle = m.scroll != 0 ? 0 : scrollIdle + dt;
         bool moving = unit > 26 || err > 9 * k;
-        void Hit(Act a) { anim.play(a, true); cue = a; }
         if (shake is Act s)
         {
             if (s == Act.fall) { anim.heading = cos(anim.heading) <= 0 ? -2.75f : -0.4f; wanted = anim.heading; }
-            Hit(s);
+            anim.play(s, true);
         }
-        else if (m.leftClicks > 0) Hit(Act.leftPaw);
-        else if (m.rightClicks > 0) Hit(Act.rightPaw);
-        else if (m.otherClicks > 0) Hit(Act.bothPaws);
+        else if (m.leftClicks > 0) anim.play(Act.leftPaw, true);
+        else if (m.rightClicks > 0) anim.play(Act.rightPaw, true);
+        else if (m.otherClicks > 0) anim.play(Act.bothPaws, true);
         else if (dragging) anim.play(Act.drag);
-        else if (m.volume is float v)
-        {
-            anim.loudness = v; bool again = act == Act.meow; Hit(Act.meow);
-            if (again) anim.step(0.13f);        // already talking: skip the pop-in
-        }
         else if (act.Duration() != null && !anim.finished && !(moving && (act == Act.stretch || act == Act.wake) && dist > 70 * k)) { }
-        else if (scrollIdle < 0.32 && (Math.Abs(m.scroll) > 0 || act == Act.roll)) { if (act != Act.roll) cue = Act.roll; anim.play(Act.roll); }
+        else if (scrollIdle < 0.32 && (Math.Abs(m.scroll) > 0 || act == Act.roll)) anim.play(Act.roll);
         else if (moving)
         {
             if (act == Act.sleep && anim.t > 3 && dist < 90 * k) anim.play(Act.wake);

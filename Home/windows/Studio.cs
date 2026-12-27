@@ -93,7 +93,7 @@ sealed class Studio : Window
         turn = new TextBlock { FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }; words.Add(() => turn.Text = L("stage.turn")); corner.Children.Add(turn); corner.Children.Add(bone);
         var top = new Grid { Height = 326 }; top.Children.Add(view); top.Children.Add(corner);
         var wrap = new Rows { Margin = new Thickness(0, 12, 0, 0) };
-        foreach (Act a in Enum.GetValues(typeof(Act))) { var b = Pill("move." + a, () => { Play(a); model.Sound(a); }); b.Margin = new Thickness(3); moves[a] = b; wrap.Children.Add(b); }
+        foreach (Act a in Enum.GetValues(typeof(Act))) { var b = Pill("move." + a, () => Play(a)); b.Margin = new Thickness(3); moves[a] = b; wrap.Children.Add(b); }
         var left = new StackPanel(); left.Children.Add(top); left.Children.Add(wrap);
 
         // Style and cursor settings
@@ -122,7 +122,17 @@ sealed class Studio : Window
         IsVisibleChanged += (sender, args) => SyncRendering();
         Activated += (sender, args) => SyncRendering();
         Deactivated += (sender, args) => SyncRendering();
-        Closed += (o, e) => { model.Changed -= Refresh; model.Toggled -= Refresh; model.Spoke -= Speak; CompositionTarget.Rendering -= Tick; sign.Stop(); talk.IsOpen = false; canvas?.Dispose(); model.Save(); };
+        Closed += (o, e) =>
+        {
+            model.Changed -= Refresh; model.Toggled -= Refresh; model.Spoke -= Speak;
+            CompositionTarget.Rendering -= Tick; sign.Stop(); talk.IsOpen = false;
+            stage.Source = badge.Source = null; frame = null;
+            canvas?.Dispose(); canvas = null;
+            gallery.Children.Clear(); side.Children.Clear(); updates.Clear(); thumbs.Clear();
+            Renderer.ReleaseStudioTargets();
+            Sticker.Trim();
+            model.Save();
+        };
     }
 
     static string L(string key, params string[] fill) => Lang.L(key, fill);
@@ -201,7 +211,8 @@ sealed class Studio : Window
         frame.WritePixels(new Int32Rect(area.X, area.Y, area.Width, area.Height), canvas.bits, w*h*4, w*4, area.X, area.Y);
     }
 
-    static readonly Dictionary<string, BitmapSource> thumbs = new Dictionary<string, BitmapSource>();
+    long thumbnailBytes;
+    readonly Dictionary<string, BitmapSource> thumbs = new Dictionary<string, BitmapSource>();
     static BitmapSource Source(System.Drawing.Bitmap b)
     {
         using (b)
@@ -217,11 +228,14 @@ sealed class Studio : Window
             : new System.Drawing.RectangleF(52, 38, 142, 142);
         return Still.Image(s, heading: -2.2f, scale: px / crop.Width + .0001f, crop: crop);
     }
-    static BitmapSource Thumb(Style s)
+    BitmapSource Thumb(Style s)
     {
         if (thumbs.TryGetValue(s.Key, out var hit)) return hit;
-        if (thumbs.Count > 150) thumbs.Clear();
-        return thumbs[s.Key] = Source(ThumbPicture(s, 144));
+        var image = Source(ThumbPicture(s, 144));
+        long bytes = 4L * image.PixelWidth * image.PixelHeight;
+        if (thumbnailBytes + bytes > 4L * 1024 * 1024) { thumbs.Clear(); thumbnailBytes = 0; }
+        thumbnailBytes += bytes;
+        return thumbs[s.Key] = image;
     }
 
     void Refresh()
@@ -379,8 +393,8 @@ sealed class Studio : Window
 
     void CursorForm()
     {
-        var c = model.set; PlaySlider vol = null; 
-        PlaySlider Level(string t, string bit, double lo, double hi, Func<double> get, Action<double> put) => Slide(t, bit, lo, hi, s => get(), v => { put(v); model.SaveSoon(); });
+        var c = model.set;
+        void Level(string t, string bit, double lo, double hi, Func<double> get, Action<double> put) => Slide(t, bit, lo, hi, s => get(), v => { put(v); model.SaveSoon(); });
         void Line() => side.Children.Add(new Border { Height = 1, Background = Toy.B("000000", 0.1), Margin = new Thickness(0, 4, 0, 12) });
         Level(L("cursor.size"), "size", 36, 150, () => c.size, v => c.size = v); Level(L("cursor.opacity"), "opacity", 0.3, 1, () => c.opacity, v => c.opacity = v); Line(); ToyTiles(); Line();
         void Preference(string label, Func<bool> read, Action<bool> write, string error)
@@ -418,8 +432,6 @@ sealed class Studio : Window
         Preference("cursor.mouse", () => model.mouseActions, model.SetMouseActions, "cursor.mouseError");
         Note(L("cursor.mouseNote"));
         Check(L("cursor.naps"), () => c.naps, v => { c.naps = v; model.SaveSoon(); }); Line();
-        Check(L("cursor.sounds"), () => c.sounds, v => { c.sounds = v; vol.IsEnabled = v; model.SaveSoon(); model.Sound(Act.meow); });
-        vol = Level(L("cursor.volume"), "volume", 0.05, 1, () => c.soundVolume, v => { c.soundVolume = v; model.Sound(Act.meow); }); vol.IsEnabled = c.sounds; Line();
         Head(L("cursor.reactsTitle"));
         Note(string.Join("\n", new[] { "click", "drag", "scroll", "gentle", "hard", "alone" }.Select(k => L("reacts." + k))));
         Note("Перед игрой с античитом выберите «Выйти перед игрой» в трее. Автопауза Windows распознаёт не все игры.");
