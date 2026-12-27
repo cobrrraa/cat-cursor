@@ -55,6 +55,7 @@ float4 shade(float2 at) {
     float3 hv = float3(hq, sqrt(max(hh, 0.0)));
     float f = dot(hv, vF), l = dot(hv, vL), uu = dot(hv, vU);
     bool isHead = part == 2 || part == 12;
+    bool lyutsik = u.p3.w == 4;
 
     float3 col = u.fur.rgb; float m = 0;
     if (part <= 9 || part == 12) {
@@ -100,6 +101,47 @@ float4 shade(float2 at) {
             if(part==7){m=.78;col=float3(.88,.85,.82);}
             if(part==4||part==6)m=smoothstep(.79,.99,T);
             if(part==9)col+=float3(.14,.155,.18)*smoothstep(.42,.85,T)*sheen;
+        } else if (pat == 1 && lyutsik) {
+            // Silver tabby. Anchor the stripes to the spine across the two overlapping torso bones.
+            float3 cream = float3(1, .968, .91);
+            if (part == 0 || part == 1 || part == 3 || part == 5) {
+                float3 axis = normalize(pr[0].b.xyz - pr[0].a.xyz);
+                float3 pointOnCoat = float3(p, max(best, lerp(w.a.z, w.b.z, wt)));
+                float3 rel = pointOnCoat - pr[0].a.xyz;
+                float along = dot(rel, axis);
+                float up = dot(rel, w.up.xyz) / pr[0].a.w;
+                float wave = along * .51 + 2.7 * up + 1.26 * sin(5 * up + along * .27);
+                float bars = sin(wave) + .39 * sin(2 * wave + up * 15) + .17 * sin(3 * along - up * 31);
+                m = .32 * smoothstep(-.26, 1.28, bars) * smoothstep(-.94, .36, up);
+                m += .31 * smoothstep(.62, 1.05, up);
+                float bib = smoothstep(.34, .94, dot(pointOnCoat - pr[0].b.xyz, vF) / pr[0].b.w);
+                col = lerp(col, cream, max(.6 * smoothstep(.35, 1, -up), .92 * bib));
+                m *= (1 - bib) * (part == 3 || part == 5 ? 1 - smoothstep(.1, .5, T) : 1);
+            } else if (isHead && f > 0 && hh > 0) {
+                float x = abs(l);
+                float pads = length(float2(x - .18, (uu + .47) * 1.08));
+                float brow = length(float2(x - .43, (uu - .21) * 2.1));
+                col = lerp(col, cream, .79 * (1 - smoothstep(.1, .5, brow)));
+                col = lerp(col, cream, 1 - smoothstep(.21, .37, pads));
+                // Forked forehead marking and two stripes sweeping back across each cheek.
+                float fork = min(abs(x - .16 * (uu - .22)), abs(x - .13 - .31 * uu * uu));
+                m = .77 * (1 - smoothstep(.006, .073, fork)) * smoothstep(.06, .46, uu);
+                m *= 1 - .6 * smoothstep(.62, .99, uu);
+                float sweep = uu + .42 - .64 * (x - .56) * (x - .56);
+                float cheek = min(abs(sweep - .18), abs(sweep));
+                m = max(m, .61 * smoothstep(.41, .83, x) * (1 - smoothstep(.008, .076, cheek)));
+                m *= smoothstep(.02, .25, f);
+            } else if (part == 9) {
+                float ring = .5 + .5 * cos(T * 31.416);
+                m = max(.84 * smoothstep(.39, .9, ring), smoothstep(.86, .92, T));
+            } else if (part == 4 || part == 6) {
+                m = .62 * smoothstep(.17, .96, cos(28 * T + .46 * nrm.x));
+            } else if (part == 7) {
+                col = lerp(col, cream, .54);
+                col *= .9 + .1 * smoothstep(-.4, .65, nrm.y);
+            } else if (part == 8) m = .44 * smoothstep(.72, 1, T);
+            float3 normal = isHead ? hv : nrm;
+            col *= .93 + .1 * saturate(dot(normal, float3(-.32, .62, .72)));
         } else if (pat == 1) {
             float wv = .04 * sin(dorsal * 5);
             if (part == 0 || part == 1) { float b = abs(frac((T + (part == 1 ? .1 : 0.0) + wv) * 3.4) - .5) * 2; m = smoothstep(0.0, .12, b - lerp(1.02, .60, clamp(dorsal * .75 + .55, 0.0, 1.0))); }
@@ -168,7 +210,12 @@ float4 shade(float2 at) {
             if (mode == 0 && open < .25) mode = 2;
             if (mode == 0) {
                 float2 g = float2(e.x, e.y / lerp(.4, 1.0, open)); float r = length(g);
-                col = lerp(col, u.p3.w==2 && l>0 ? lerp(u.eye.rgb,float3(.98,.68,.26),.65) : u.eye.rgb, cover(r - 1, fw));
+                float3 iris = u.p3.w==2 && l>0 ? lerp(u.eye.rgb,float3(.98,.68,.26),.65) : u.eye.rgb;
+                if (lyutsik) {
+                    col = lerp(col, u.pupil.rgb, cover(r - 1.16, fw));
+                    iris *= 1.18 - .52 * smoothstep(-.55, .65, g.y);
+                }
+                col = lerp(col, iris, cover(r - 1, fw));
                 col = lerp(col, u.pupil.rgb, cover(r - u.p3.y, fw));
                 if(u.p3.w==3){
                     col+=float3(.18,.23,.28)*cover(length((g-float2(.03,.33))*float2(1,1.3))-.62,fw);
@@ -185,10 +232,20 @@ float4 shade(float2 at) {
                 float arc = max(abs(length(g) - 1) - .17, -(g.y - .25));
                 float3 ec = dot(abs(u.eye.rgb - u.fur.rgb), ((float3)(1))) > .5 && u.p3.y < .8 ? u.eye.rgb : u.pupil.rgb;
                 if (dot(abs(ec - u.fur.rgb), ((float3)(1))) < .3) ec = u.eye.rgb;
-                col = lerp(col, ec, cover(arc, fw));
+                col = lerp(col, lyutsik ? u.pupil.rgb : ec, cover(arc, fw));
             }
         }
         float fa = aa / u.headC.w * 1.2;
+        if (lyutsik) {
+            float x = abs(l);
+            if (u.p2.x <= .03) {
+                float lip = max(abs(uu + .48 + .18 * x - 1.41 * x * x) - .017, x - .23);
+                float seam = max(x - .018, abs(uu + .42) - .08);
+                col = lerp(col, u.pupil.rgb, cover(min(lip, seam), fa));
+            }
+            float whisker = abs(abs(uu + .42 + .22 * x * x) - .066) - .017;
+            col = lerp(col, float3(1, .97, .91), cover(whisker, fa) * smoothstep(.25, .56, x));
+        }
         if(u.p3.w==2 && u.p2.x<=.03) {
             float2 d=float2(l,uu+.31);
             col=lerp(col,float3(.08,.065,.09),cover(length(d*float2(.75,1.12))-.085,fa));
@@ -216,7 +273,14 @@ float4 shade(float2 at) {
         float2 c = u.headC.xy + (vF.xy * reach - vU.xy * (u.p3.w==3?.21:reach > 1.05 ? .24 : .26)) * u.headC.w;
         float2 g = (p - c) / u.headC.w; float3 nc = reach > 1.05 ? float3(.1, .07, .07) : float3(.93, .50, .55);
         float w2 = (reach > 1.05 ? .15 : .085) * max(.55, abs(vF.z)), h2 = reach > 1.05 ? .11 : .06;
-        if(u.p3.w==3){
+        if (lyutsik) {
+            float fa = aa / u.headC.w;
+            float2 up = normalize(vU.xy + float2(0, .0001));
+            float2 ng = float2(dot(g, float2(up.y, -up.x)) / max(.56, abs(vF.z)), dot(g, up) + .042);
+            float nd = max(abs(ng.x) - .64 * ng.y - .082, ng.y - .053);
+            float3 nose = lerp(u.pupil.rgb, float3(.74, .44, .39), cover(nd + .033, fa));
+            col = lerp(col, nose, cover(nd, fa));
+        } else if(u.p3.w==3){
             float fa=aa/u.headC.w;
             float2 muzzle=float2(dot(g,vL.xy),dot(g,vU.xy));
             float2 a=float2(abs(muzzle.x),muzzle.y);

@@ -159,9 +159,17 @@ sealed class Overlay
                     follower.step(dt,m);
                     if(follower.cue is Act cue)model.Sound(cue);
                     double z=S*k*follower.shrink,x0=follower.pos.x*S-Rig.OriginX*z,y0=-follower.pos.y*S+Rig.OriginY*z;
+                    var style = model.Current;
+                    if (style.IsLyutsik)
+                    {
+                        // Align the longer cat's striking paw with the pointer.
+                        var shift = Rig.LyutsikOffset(style, follower.anim.heading);
+                        x0 -= shift.x * z;
+                        y0 += shift.y * z;
+                    }
                     int left=(int)Math.Floor(x0),bottom=(int)Math.Ceiling(y0);
                     var c=win.Canvas((int)Math.Ceiling(Rig.CanvasW*z)+1,(int)Math.Ceiling(Rig.CanvasH*z)+1);
-                    Still.Live(c,follower.anim,model.Current,(float)z,(float)((left-x0)/z),(float)((y0-bottom)/z));
+                    Still.Live(c,follower.anim,style,(float)z,(float)((left-x0)/z),(float)((y0-bottom)/z));
                     win.Present(left,bottom-c.h,model.set.opacity);
                     if(!visible){win.Show(true);visible=true;}
                     yarn.Step(dt,at,m.left,S);HasYarn=yarn.Present;failures=0;
