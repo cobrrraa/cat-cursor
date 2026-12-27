@@ -17,7 +17,7 @@ struct Uniforms
     public V4 view, headC, headF, headL, headU, fur, fur2, eye, pupil, outline, line, inner, acc;
     public V4 p1;       // pattern, outline width, eye mode, eye open
     public V4 p2;       // mouth, spinner (-1 = none), nose, eye size
-    public V4 p3;       // shadow alpha, pupil size, animal, unused
+    public V4 p3;       // shadow alpha, pupil size, animal, portrait shader
 }
 enum Part { body = 0, neck, head, foreleg, forelow, hindleg, hindlow, paw, ear, tail, acc, white, muzzle }
 
@@ -64,13 +64,52 @@ sealed class Rig
         V3 wa = World(a), wb = World(b); V2 ga = Ground(wa), gb = Ground(wb);
         o.prims.Add(new Prim { a = new V4(Proj(wa), ra), b = new V4(Proj(wb), rb), sh = new V4(ga.x, ga.y, gb.x, gb.y), up = new V4(ViewDir(up ?? new V3(0, 0, 1)), k), info = new V4((float)part, t0, t1, side) });
     }
-    void Leg(V3 root, V3 paw, bool front)
+    void Leg(V3 root, V3 paw, bool front, bool heavy)
     {
+        float width = heavy ? 1.48f : 1;
         var knee = V3.Mix(root, paw, 0.52f) + new V3(front ? -2 : 4, 0, 0); var foot = paw + new V3(3.2f, 0, 0);
-        Add(root, front ? 8 : 9.4f, knee, 6.7f, front ? Part.foreleg : Part.hindleg, 6, t1: 0.5f);
-        Add(knee, 6.7f, paw, 6, front ? Part.forelow : Part.hindlow, 4, t0: 0.5f);
-        Add(paw, 6.2f, foot, 6, Part.paw, 2, side: root.y);
+        Add(root, (front ? 8 : 9.4f) * width, knee, 6.7f * width, front ? Part.foreleg : Part.hindleg, 6, t1: 0.5f);
+        Add(knee, 6.7f * width, paw, 6 * width, front ? Part.forelow : Part.hindlow, 4, t0: 0.5f);
+        Add(paw, 6.2f * width, foot, 6 * width, Part.paw, 2, side: root.y);
+        if (heavy)
+        {
+            // Rounded, fur-covered toes.
+            for (int i = -1; i <= 1; i++)
+                Add(foot, 5, foot + new V3(6 - abs(i), i * 5, -2), 4.1f, Part.paw, 1.5f, side: root.y);
+        }
         o.bones.Add(new[] { Flat(root), Flat(knee), Flat(paw), Flat(foot) });
+    }
+
+    const float LyutsikExtension = 13;
+
+    public static V2 LyutsikOffset(Style s, float heading)
+    {
+        // The standard tap spans 33 units from hip to chest. Add the longer stride and swing.
+        float extra = LyutsikExtension * s.bodyLength + 16.5f * (s.bodyLength - 1) + 4;
+        return ProjectGround(cos(heading) * extra, sin(heading) * extra);
+    }
+
+    public static Pose LyutsikPose(Pose p, Act act, float t, float toyShow)
+    {
+        // Extend before the normal length adjustment. Fold up to sleep or reach a toy.
+        float stand = smooth((p.hip.z - 17) / 10) * (1 - p.tuck) * (1 - toyShow);
+        float extra = LyutsikExtension * stand;
+        p.hip.x -= extra; p.hl.x -= extra; p.hr.x -= extra;
+        p.chest.x += extra; p.fl.x += extra; p.fr.x += extra;
+        p.head += new V3(extra + 7 * stand, 0, -4 * stand);
+        if (act != Act.leftPaw && act != Act.rightPaw && act != Act.bothPaws) return p;
+        // Wind up wide, then drive the paw down and let the shoulders take the weight.
+        float lift = smooth(t / .055f) * (1 - smooth((t - .07f) / .046f));
+        float hit = smooth((t - .08f) / .048f) * (1 - smooth((t - .17f) / .13f));
+        var swing = new V3(11 * lift + 3 * hit, 8 * lift, 10 * lift);
+        if (act != Act.rightPaw) p.fl += swing;
+        swing.y = -swing.y;
+        if (act != Act.leftPaw) p.fr += swing;
+        p.chest.z += 2 * lift - 3 * hit;
+        p.head.x -= 5 * hit;
+        p.headPitch += .08f * lift - .16f * hit;
+        p.squash -= .055f * hit;
+        return p;
     }
 
     public static RigFrame Build(Pose pose, Style s, float heading, EyeMode eyes, float spinner, float time, float shadow = 1)
@@ -86,6 +125,20 @@ sealed class Rig
             pose.chest += front; pose.head += front;
             pose.fl += offset; pose.fr += offset;
         }
+        if (s.IsLyutsik)
+        {
+            // Give the broad torso room when sitting or lying, without lifting the feet or tail.
+            float rise = max(0, pose.hipR * s.chub - pose.hip.z) * (1 - pose.tuck);
+            pose.hip.z += rise;
+            pose.tailBase.z -= rise;
+            // Carry the heavy tail out to the side, retaining the curled resting poses.
+            float raised = smooth(pose.tailUp) * (1 - pose.tuck);
+            pose.tailUp -= .54f * raised;
+            pose.tailSide += .72f * raised;
+            pose.tailSideCurl += .058f * raised;
+            pose.fl.y *= 1.53f; pose.fr.y *= 1.53f;
+            pose.hl.y *= 1.65f; pose.hr.y *= 1.65f;
+        }
         return new Rig(pose, heading).Run(s, eyes, spinner, time, shadow);
     }
 
@@ -93,12 +146,35 @@ sealed class Rig
     {
         bool cat=s.portrait==1 && s.animal==Animal.cat;
         bool dog=s.portrait==2 && s.animal==Animal.dog;
+        bool lyutsik = s.IsLyutsik;
         // Torso
         var axis = (pose.chest - pose.hip).Unit;
         var dorsal = (new V3(-axis.z, 0, axis.x) + new V3(0, 0, 0.001f)).Unit;
         float hr = pose.hipR * s.chub, cr = pose.chestR * s.chub;
         if(dog){hr*=1.08f;cr*=1.14f;}
+        if (lyutsik) { hr *= 1.27f; cr *= 1.24f; }
         Add(pose.hip, hr, pose.chest, cr, Part.body, 0, dorsal);
+        if (lyutsik)
+        {
+            // Low, rounded belly between the legs. Fold it in when the cat curls up.
+            var drop = new V3(0, 0, min(4, max(0, pose.hip.z - hr)) * (1 - pose.tuck));
+            Add(V3.Mix(pose.hip, pose.chest, .32f) - drop, hr, V3.Mix(pose.hip, pose.chest, .65f) - drop, cr,
+                Part.body, 6, dorsal, .32f, .65f);
+            // Tufts along the flanks and under the belly follow the spine as it bends.
+            float tuft = max(0, s.fluff - 1);
+            for (int j = 0; j < 5; j++)
+            {
+                float t = .25f + .12f * j, r = hr + (cr - hr) * t;
+                var middle = V3.Mix(pose.hip, pose.chest, t) - drop;
+                for (int d = -1; d <= 1; d += 2)
+                {
+                    var outwards = new V3(0, d * .87f, -.49f);
+                    Add(middle + outwards * (r - 5), 5, middle + outwards * (r + 1.6f * tuft) - axis * 5, .65f,
+                        Part.body, 2, dorsal, t, t);
+                }
+                Add(middle - dorsal * (r - 5), 5, middle - dorsal * (r + 1.5f * tuft) - axis * 5, .6f, Part.body, 2, dorsal, t, t);
+            }
+        }
 
         // Head frame
         float cyaw = cos(pose.headYaw), syaw = sin(pose.headYaw), cp = cos(pose.headPitch), sp = sin(pose.headPitch), cr2 = cos(pose.headRoll), sr = sin(pose.headRoll);
@@ -108,6 +184,20 @@ sealed class Rig
         Add(pose.chest, cr * 0.92f, neckEnd, 13 * hs, Part.neck, 9, dorsal);
         float R = 19 * hs;
         Add(H(-1.5f, 0, 2), 18 * hs, H(3, 0, -3), 16 * hs, Part.head, 8, U);
+        if (lyutsik)
+        {
+            // Broad cheeks with a pair of short whisker pads.
+            for (int d = -1; d <= 1; d += 2)
+            {
+                Add(H(-1, d * 9, 0), 11 * hs, H(6, d * 10, -5), 10 * hs, Part.head, 5, U);
+                Add(H(12, d * 4, -7), 7 * hs, H(15, d * 3, -8), 5 * hs, Part.muzzle, 3, U);
+                for (int j = 0; j < 3; j++)
+                {
+                    float y = 19 + 2 * s.fluff - j * 1.7f;
+                    Add(H(0, d * (14 - j), 1 - 4 * j), 6 * hs, H(-4, d * y, -3 - 6 * j), .8f, Part.head, 2, U);
+                }
+            }
+        }
         bool fox = s.animal == Animal.fox;
         if(dog){
             Add(H(-4,0,0),17*hs,H(6,0,-3),15*hs,Part.head,4,U);
@@ -159,15 +249,17 @@ sealed class Rig
             else
             {   // Two bones, wide in the middle, for a leaf shape instead of a spike.
                 float tall = (24 - 6 * back) * e * (1 - pose.tuck * 0.55f);
-                V3 mid = H(-2.5f - 4 * back, side * (11 + 2 * back), 9 + tall * 0.5f), tip = H(-4 - 11 * back, side * (13 + 6 * back), 9 + tall);
+                float spread = lyutsik ? 4 : 0;
+                V3 mid = H(-2.5f - 4 * back, side * (11 + spread * .6f + 2 * back), 9 + tall * 0.5f), tip = H(-4 - 11 * back, side * (13 + spread + 6 * back), 9 + tall);
                 Add(H(-2, side * 9, 7), 10.5f, mid, 6.9f, Part.ear, 6, F, 0, 0.5f, side);
                 if(cat) Add(tip,1.9f,tip+U*6+L*(side*2)-F*2,.25f,Part.ear,1,F,.95f,1,side);
                 Add(mid, 6.9f, tip, 1.5f + pose.tuck * 3, Part.ear, 5, F, 0.5f, 1, side);
             }
         }
 
-        Leg(pose.chest + new V3(0, 6, -3), pose.fl, true); Leg(pose.chest + new V3(0, -6, -3), pose.fr, true);
-        Leg(pose.hip + new V3(-1, 7, -3), pose.hl, false); Leg(pose.hip + new V3(-1, -7, -3), pose.hr, false);
+        float fore = lyutsik ? 13 : 6, hind = lyutsik ? 15 : 7;
+        Leg(pose.chest + new V3(0, fore, -3), pose.fl, true, lyutsik); Leg(pose.chest + new V3(0, -fore, -3), pose.fr, true, lyutsik);
+        Leg(pose.hip + new V3(-1, hind, -3), pose.hl, false, lyutsik); Leg(pose.hip + new V3(-1, -hind, -3), pose.hr, false, lyutsik);
 
         // Tail
         var tp = pose.hip + pose.tailBase; float el = pose.tailUp, sd = pose.tailSide;
@@ -181,7 +273,8 @@ sealed class Rig
         {
             const int n = 18; float seg = 60 * s.tail * (1 - pose.tuck * 0.55f) / n;
             if(dog){el=.51f+pose.tailUp*.20f;sd*=.48f;seg*=1.08f;}
-            float Rad(float t) => dog ? 4.6f+5.6f*(s.fluff-1)*sin(PI*t)-2.5f*t*t : cat ? (5f+(s.fluff-1)*5.3f*sin(.26f+t*2.7f)) : 5.2f - 2.2f * t + (s.fluff - 1) * 4.2f * sin(PI * min(1, 0.12f + t * 0.86f)) + (t == 0 ? 0.8f : 0);
+            float Rad(float t) => lyutsik ? 6.2f + 2.5f * (s.fluff - 1) - 1.85f * t + .55f * sin(31.416f * t)
+                : dog ? 4.6f+5.6f*(s.fluff-1)*sin(PI*t)-2.5f*t*t : cat ? (5f+(s.fluff-1)*5.3f*sin(.26f+t*2.7f)) : 5.2f - 2.2f * t + (s.fluff - 1) * 4.2f * sin(PI * min(1, 0.12f + t * 0.86f)) + (t == 0 ? 0.8f : 0);
             for (int i = 0; i < n; i++)
             {
                 var q = tp + new V3(-cos(el) * cos(sd), cos(el) * sin(sd), sin(el)) * seg;
@@ -236,7 +329,7 @@ sealed class Rig
         o.u.line = new V4(Line(fur.x), Line(fur.y), Line(fur.z), 1);
         o.u.p1 = new V4((int)s.pattern, 3.4f * s.outlineWidth, (int)eyes, pose.eyeOpen);
         o.u.p2 = new V4(pose.mouth, spinner, s.nose ? 1 : 0, s.eyeSize);
-        o.u.p3 = new V4(0.17f * shadow, s.pupilSize, (int)s.animal, cat?2:dog?3:0);
+        o.u.p3 = new V4(0.17f * shadow, s.pupilSize, (int)s.animal, cat?2:dog?3:lyutsik?4:0);
         o.u.view.z = o.prims.Count; o.u.view.w = time;
         o.head = new V2(hc.x, hc.y); o.earTop = new V2(hc.x, max(Flat(H(-4, 13, 38)).y, Flat(H(-4, -13, 38)).y));
         o.paw = Flat(V3.Mix(pose.fl, pose.fr, clamp01((pose.fr.x - pose.fl.x) / 12 + 0.5f)) + new V3(5, 0, -4));

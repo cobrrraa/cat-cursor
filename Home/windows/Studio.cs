@@ -194,7 +194,13 @@ sealed class Studio : Window
             try { var s = BitmapSource.Create(b.Width, b.Height, 96, 96, PixelFormats.Pbgra32, null, d.Scan0, d.Stride * d.Height, d.Stride); s.Freeze(); return s; } finally { b.UnlockBits(d); }
         }
     }
-    public static System.Drawing.Bitmap ThumbPicture(Style s, int px) => Still.Image(s, heading: -2.2f, scale: px / (s.animal == Animal.picture ? 136f : 142f) + 0.0001f, crop: s.animal == Animal.picture ? new System.Drawing.RectangleF(52, 40, 136, 136) : new System.Drawing.RectangleF(52, 38, 142, 142));
+    public static System.Drawing.Bitmap ThumbPicture(Style s, int px)
+    {
+        var crop = s.animal == Animal.picture ? new System.Drawing.RectangleF(52, 40, 136, 136)
+            : s.IsLyutsik ? new System.Drawing.RectangleF(52, 20, 162, 162)
+            : new System.Drawing.RectangleF(52, 38, 142, 142);
+        return Still.Image(s, heading: -2.2f, scale: px / crop.Width + .0001f, crop: crop);
+    }
     static BitmapSource Thumb(Style s)
     {
         if (thumbs.TryGetValue(s.Key, out var hit)) return hit;

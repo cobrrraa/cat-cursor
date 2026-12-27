@@ -14,6 +14,7 @@ sealed class Style
 {
     public string id = Guid.NewGuid().ToString().ToUpperInvariant(), name = "Midnight";
     public int portrait;
+    public bool IsLyutsik => portrait == 3 && animal == Animal.cat;
     public Animal animal = Animal.cat;
     public Pattern pattern = Pattern.solid;
     public string fur = "050505", fur2 = "2A2A2A", eye = "E5B437", pupil = "050505";
@@ -36,6 +37,12 @@ sealed class Style
     public static readonly Style[] Builtins = {
         new Style { id="tortie", name="My cat", portrait=1, fur="27252D", fur2="DCAC77", eye="BFD078", pupil="16131E", pupilSize=.68f, eyeSize=1.01f, inner="99756A", accent="EA9961", pattern=Pattern.patches, head=1.04f, ears=1.04f, chub=1.11f, tail=1.06f, fluff=3f, outlineWidth=.7f },
         new Style { id="sable", name="My dog", portrait=2, animal=Animal.dog, fur="191C23", fur2="CEAA7E", eye="996539", pupil="13151D", pupilSize=.74f, eyeSize=1.02f, inner="716461", accent="F7B960", pattern=Pattern.patches, nose=true, head=1.05f, ears=1.02f, tail=1.04f, fluff=1.83f, chub=1.04f, word="WOOF!", outlineWidth=.7f },
+        new Style {
+            id = "lyutsik", name = "Lyutsik", portrait = 3, pattern = Pattern.tabby,
+            fur = "BDB9B5", fur2 = "474247", inner = "C69892", eye = "FFB124", pupil = "20191D",
+            pupilSize = .65f, eyeSize = 1.04f, nose = true, accent = "FFB124", outlineWidth = .73f,
+            bodyLength = 1.36f, chub = 1.35f, head = .82f, ears = .78f, tail = .96f, fluff = 2.45f
+        },
         new Style { id = "midnight" },
         new Style { id = "marmalade", name = "Marmalade", pattern = Pattern.tabby, fur = "F08C2E", fur2 = "B9531A", eye = "FFFFFF", pupil = "1A1210", pupilSize = 0.84f, inner = "F6B07A" },
         new Style { id = "tuxedo", name = "Tuxedo", pattern = Pattern.tuxedo, fur = "17181C", fur2 = "FBFAF6", eye = "8CCB5E", pupil = "0B0B0B", pupilSize = 0.7f, outline = "D9DCE3", inner = "E9A7A7", nose = true, accessory = Accessory.bow },
